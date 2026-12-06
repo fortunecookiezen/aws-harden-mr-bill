@@ -448,13 +448,14 @@ awk -F, 'NR>1 && $1!="<root_account>" && $4=="true" && $8=="false"{print "  "$1}
 **Check:**
 
 ```bash
-cutoff=$(date -d '45 days ago' +%s)
+# Cutoff date 45 days ago, as text in the credential report's format (works on Linux and macOS).
+cutoff=$(date -u -d '45 days ago' +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -v-45d +%Y-%m-%dT%H:%M:%S)
 echo "user | credential | last used" | tee "$OUT/iam-04-unused-credentials.txt"
 awk -F, 'NR>1 && $1!="<root_account>"{print $1","$4","$5","$9","$11","$14","$16}' "$OUT/credential-report.csv" |
 while IFS=, read -r u pw pwlast k1 k1last k2 k2last; do
-  check() { # $1=label $2=active $3=last-used
+  check() { # $1=label $2=active $3=last-used. ISO dates compare correctly as text.
     [ "$2" != "true" ] && return
-    if [ "$3" = "N/A" ] || [ "$3" = "no_information" ] || [ "$(date -d "$3" +%s)" -lt "$cutoff" ]; then
+    if [ "$3" = "N/A" ] || [ "$3" = "no_information" ] || [[ "$3" < "$cutoff" ]]; then
       echo "$u | $1 | $3"; fi; }
   check password "$pw" "$pwlast"; check access_key_1 "$k1" "$k1last"; check access_key_2 "$k2" "$k2last"
 done | tee -a "$OUT/iam-04-unused-credentials.txt"
