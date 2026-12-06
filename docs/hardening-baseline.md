@@ -96,8 +96,22 @@ Paste this once at the start of each session. Every check writes its output into
 ```bash
 export OUT=~/mrbill-evidence/$(date +%Y-%m-%d)
 mkdir -p "$OUT"
+# Run a command and print "(none found)" if it prints nothing,
+# so an empty result is never mistaken for a pass.
+or_none() { local o; o=$("$@" 2>&1); if [ -n "$o" ]; then echo "$o"; else echo "(none found)"; fi; }
 # Run a command, show its output on screen, and also save it to a named file.
-save() { local name="$1"; shift; "$@" 2>&1 | tee "$OUT/$name"; }
+save() { local name="$1"; shift; or_none "$@" | tee "$OUT/$name"; }
+# List the organization policies of one type and where each one is attached.
+policies_with_targets() {
+  local ids p name targets
+  ids=$(aws organizations list-policies --filter "$1" --query 'Policies[].Id' --output text 2>&1)
+  if [ -z "$ids" ]; then echo "(none found)"; return; fi
+  for p in $ids; do
+    name=$(aws organizations describe-policy --policy-id "$p" --query 'Policy.PolicySummary.Name' --output text)
+    targets=$(aws organizations list-targets-for-policy --policy-id "$p" --query 'Targets[].Name' --output text)
+    echo "$p  $name  ->  ${targets:-<not attached>}"
+  done
+}
 echo "Evidence folder: $OUT"
 ```
 
@@ -582,27 +596,46 @@ for r in $REGIONS; do
 done | tee "$OUT/iam-11-access-analyzer.txt"
 ```
 
-**Pass when:** every Region has an active analyzer of type `ORGANIZATION`. It should be run from the delegated security account, which MB-PRE-04 shows as a delegated administrator for `access-analyzer.amazonaws.com`. An `ACCOUNT` analyzer in this account meets the CIS check but only covers this account.
+**Pass when:** every Region has an active analyzer of type `ORGANIZATION`. An `ACCOUNT` analyzer meets the CIS check but only covers the account it is in.
+
+**Also check the security account.** If MB-PRE-04 shows a delegated administrator for `access-analyzer.amazonaws.com`, the organization analyzers are normally created *in that account*, and they don't show up here. Run the same command in the security account to see them. An empty result here, plus organization analyzers in the security account for every Region, is a pass.
 
 **Fix risk:** Low. Analyzers only read.
 
-### MB-IAM-12 Roles in the management account that other accounts can assume are known and limited
+### MB-IAM-12 Roles that outsiders can assume are known and limited
 
-**Why it matters:** a role that another account can assume is a door into the account that controls the organization. Every such role should be expected and limited to named accounts.
+**Why it matters:** a role that another AWS account, or an outside sign-in provider (SAML or OIDC), can assume is a door into the account that controls the organization. Every such role should be expected and limited to named accounts or providers.
 
 **Maps to:** CIS not numbered here · AWS guidance (cross-account access) · WAF SEC03-BP07, SEC03-BP08 · SOC 2 CC6.1, CC6.6 · ISO 5.15, 5.19
 
 **Check:**
 
 ```bash
-aws iam list-roles --output json |
-  jq -r --arg me "$ACCOUNT_ID" '.Roles[] | select(.Path | startswith("/aws-service-role/") | not)
+roles=$(aws iam list-roles --output json)
+{
+  echo "== Roles other AWS accounts can assume"
+  r=$(echo "$roles" | jq -r --arg me "$ACCOUNT_ID" '.Roles[] | select(.Path | startswith("/aws-service-role/") | not)
     | {name: .RoleName, principals: [.AssumeRolePolicyDocument.Statement[] | .Principal.AWS? // empty] | flatten}
     | select(.principals | map(tostring) | any(contains($me) | not))
-    | "\(.name)  <-  \(.principals | join(", "))"' | tee "$OUT/iam-12-cross-account-roles.txt"
+    | "\(.name)  <-  \(.principals | join(", "))"')
+  echo "${r:-(none found)}"
+
+  echo "== Roles an outside sign-in provider (SAML or OIDC) can assume"
+  r=$(echo "$roles" | jq -r '.Roles[] | select(.Path | startswith("/aws-reserved/") | not)
+    | {name: .RoleName, providers: [.AssumeRolePolicyDocument.Statement[] | .Principal.Federated? // empty] | flatten}
+    | select(.providers | length > 0)
+    | "\(.name)  <-  \(.providers | join(", "))"')
+  echo "${r:-(none found)}"
+
+  echo "== Sign-in providers registered in IAM"
+  or_none aws iam list-saml-providers --query 'SAMLProviderList[].Arn' --output text
+  or_none aws iam list-open-id-connect-providers --query 'OpenIDConnectProviderList[].Arn' --output text
+} | tee "$OUT/iam-12-outside-trust-roles.txt"
 ```
 
-**Pass when:** every role listed is one you expect (for example a role that a security tool assumes), and none trusts `*` or an account outside your organization.
+The second list skips roles under `/aws-reserved/`, which IAM Identity Center creates and manages for you.
+
+**Pass when:** every role listed is one you expect (for example a role that a security tool assumes), none trusts `*` or an account outside your organization, and every sign-in provider is one that is still in use. A provider left over from an old identity system is a finding: anyone who controls it can sign in to this account.
 
 **Fix risk:** Medium. Removing a trust can break a vendor tool or automation. Check CloudTrail for recent use first.
 
@@ -650,11 +683,10 @@ done | tee -a "$OUT/org-01-scps.txt"
 **Check:**
 
 ```bash
-save org-02-rcps.txt aws organizations list-policies --filter RESOURCE_CONTROL_POLICY \
-  --query 'Policies[].[Id,Name,AwsManaged]' --output table
+policies_with_targets RESOURCE_CONTROL_POLICY | tee "$OUT/org-02-rcps.txt"
 ```
 
-**Pass when:** `RESOURCE_CONTROL_POLICY` shows as enabled in MB-PRE-04, and at least one RCP of your own (not only the AWS-managed `RCPFullAWSAccess`) is attached. At a minimum it should require TLS and limit access to principals in your organization.
+**Pass when:** `RESOURCE_CONTROL_POLICY` shows as enabled in MB-PRE-04, and at least one RCP of your own (not only the AWS-managed `RCPFullAWSAccess`) is attached to the root or to every OU. At a minimum it should require TLS and limit access to principals in your organization. A policy that exists but shows `<not attached>` does nothing; record it as a fail.
 
 **Fix risk:** High, for the same reasons as SCPs.
 
@@ -668,11 +700,13 @@ save org-02-rcps.txt aws organizations list-policies --filter RESOURCE_CONTROL_P
 
 ```bash
 for f in DECLARATIVE_POLICY_EC2 BACKUP_POLICY TAG_POLICY AISERVICES_OPT_OUT_POLICY; do
-  echo "== $f"; aws organizations list-policies --filter "$f" --query 'Policies[].[Id,Name]' --output text 2>&1
+  echo "== $f"; policies_with_targets "$f"
 done | tee "$OUT/org-03-other-policies.txt"
 ```
 
-**Pass when:** which of these you need depends on your environment, so treat this as a review rather than pass/fail. Write down for each type whether it is used and why. At a minimum, AWS recommends an AI services opt-out policy if your data handling rules require it, and a declarative policy that blocks public snapshots and AMIs.
+**Pass when:** which of these you need depends on your environment, so treat this as a review rather than pass/fail. Write down for each type whether it is used, where it is attached, and why. At a minimum, AWS recommends an AI services opt-out policy if your data handling rules require it, and a declarative policy that blocks public snapshots and AMIs.
+
+A policy only takes effect in the accounts under the root, OU or account it is attached to. If a declarative policy here covers a setting that later shows as off in this account (snapshot and AMI sharing in MB-DATA-04, IMDSv2 in MB-NET-05), compare where it is attached with where the management account sits (MB-PRE-03). Then set the management account's own setting directly, as those checks describe.
 
 **Fix risk:** Medium to High. Declarative policies change running behavior across accounts.
 
@@ -773,14 +807,14 @@ echo "Trail bucket: $B"
 {
   echo "== Owner check";       aws s3api get-bucket-location --bucket "$B"
   echo "== Public access block"; aws s3api get-public-access-block --bucket "$B"
-  echo "== Access logging";    aws s3api get-bucket-logging --bucket "$B"
+  echo "== Access logging";    or_none aws s3api get-bucket-logging --bucket "$B"
   echo "== Versioning / MFA delete"; aws s3api get-bucket-versioning --bucket "$B"
   echo "== Object Lock";       aws s3api get-object-lock-configuration --bucket "$B"
   echo "== Bucket policy";     aws s3api get-bucket-policy --bucket "$B" --query Policy --output text | jq .
 } 2>&1 | tee "$OUT/log-04-trail-bucket.txt"
 ```
 
-**Pass when:** all four public access block settings are `true`, access logging points to another bucket, versioning is `Enabled`, the bucket policy denies requests where `aws:SecureTransport` is `false`, and only CloudTrail can write. MFA delete and Object Lock are strongly recommended (CIS 2.1.2 asks for MFA delete). `AccessDenied` or `NoSuchBucket` usually means the bucket is in another account.
+**Pass when:** all four public access block settings are `true`, access logging points to another bucket (`(none found)` means it is off), versioning is `Enabled`, the bucket policy denies requests where `aws:SecureTransport` is `false`, and only CloudTrail can write. MFA delete and Object Lock are strongly recommended (CIS 2.1.2 asks for MFA delete). `AccessDenied` or `NoSuchBucket` usually means the bucket is in another account.
 
 **Fix risk:** Medium. A wrong bucket policy stops log delivery. MFA delete can only be turned on by the root user of the bucket's account.
 
@@ -846,9 +880,11 @@ done | tee "$OUT/det-01-guardduty.txt"
 
 **Fix risk:** Low. Charges depend on the amount of activity, and new accounts get a 30-day free trial.
 
-### MB-DET-02 Security Hub is on with CIS v5.0 and FSBP standards
+### MB-DET-02 Security Hub CSPM is on with CIS v5.0 and FSBP standards
 
-**Why it matters:** Security Hub runs most of the checks in this document continuously across every account and collects findings from the other services in one place.
+**Why it matters:** Security Hub CSPM runs most of the checks in this document continuously across every account and collects findings from the other services in one place.
+
+> **About the name.** AWS renamed the original Security Hub to **Security Hub CSPM** and released a newer service called Security Hub. The CIS and FSBP standards in this check run in Security Hub CSPM. The CLI commands still begin with `aws securityhub`, and error messages say "Security Hub CSPM".
 
 **Maps to:** AWS guidance · WAF SEC01-BP03, SEC04-BP03 · SOC 2 CC4.1, CC7.1 · ISO 5.36, 8.16
 
@@ -858,13 +894,17 @@ done | tee "$OUT/det-01-guardduty.txt"
 save det-02-securityhub-admin.txt aws securityhub list-organization-admin-accounts --output table
 for r in $REGIONS; do
   echo "== $r"
-  aws securityhub get-enabled-standards --region "$r" \
-    --query 'StandardsSubscriptions[].[StandardsArn,StandardsStatus]' --output text 2>&1 | head -5
+  or_none aws securityhub get-enabled-standards --region "$r" \
+    --query 'StandardsSubscriptions[].[StandardsArn,StandardsStatus]' --output text | head -5
 done | tee "$OUT/det-02-securityhub.txt"
-save det-02-aggregator.json aws securityhub list-finding-aggregators
 ```
 
-**Pass when:** a delegated administrator is listed. Each Region shows `cis-aws-foundations-benchmark/v/5.0.0` and `aws-foundational-security-best-practices/v/1.0.0` as `READY`, and a finding aggregator collects findings into one Region. `not subscribed` means Security Hub is off in that Region.
+**Pass when:** a delegated administrator is listed, and each Region shows `cis-aws-foundations-benchmark/v/5.0.0` and `aws-foundational-security-best-practices/v/1.0.0` as `READY`.
+
+- `not subscribed to AWS Security Hub CSPM` means it is off for this account in that Region, which is a fail.
+- `(none found)` means it is on but no standards are running, which is also a fail.
+
+**Also check the security account.** Findings from every Region should be collected into one home Region by a *finding aggregator*. When there is a delegated administrator, the aggregator is created in that account, so it can't be seen from here. In the security account, run `aws securityhub list-finding-aggregators`. It should list one aggregator.
 
 **Fix risk:** Low. It adds charges per check run. Older CIS versions (1.2.0, 1.4.0, 3.0.0) can be turned off once v5.0.0 is on, to avoid duplicate findings.
 
@@ -1193,7 +1233,7 @@ save bill-01-budgets.txt aws budgets describe-budgets --account-id "$ACCOUNT_ID"
   --query 'Budgets[].[BudgetName,BudgetType,TimeUnit,BudgetLimit.Amount]' --output table
 ```
 
-**Pass when:** at least one monthly cost budget for the organization exists, with notifications going to a team mailbox. You can see the notification settings in the console under **Billing and Cost Management → Budgets**.
+**Pass when:** at least one monthly cost budget for the organization exists (`(none found)` means there are no budgets), with notifications going to a team mailbox. You can see the notification settings in the console under **Billing and Cost Management → Budgets**.
 
 **Fix risk:** Low.
 
@@ -1336,7 +1376,7 @@ Copy this table into your report and fill in the Result column (Pass, Fail, N/A,
 | MB-IAM-09 | No CloudShell full access | 1.21 | IAM.27 | | |
 | MB-IAM-10 | No expired IAM certificates | 1.18 | IAM.26 | | |
 | MB-IAM-11 | Access Analyzer for organization | 1.19 | IAM.28 | | |
-| MB-IAM-12 | Cross-account roles known | | | | |
+| MB-IAM-12 | Outside-trusted roles and sign-in providers known | | | | |
 | MB-ORG-01 | SCPs protect baseline | | Orgs | | |
 | MB-ORG-02 | RCP data perimeter | | Orgs | | |
 | MB-ORG-03 | Declarative, backup, tag, AI opt-out policies reviewed | | Orgs | | |
@@ -1349,7 +1389,7 @@ Copy this table into your report and fill in the Result column (Pass, Fail, N/A,
 | MB-LOG-05 | Trail to CloudWatch Logs or alerting | manual | CloudTrail.5 | | |
 | MB-LOG-06 | Config in all Regions, aggregated | 3.3 | Config.1 | | |
 | MB-DET-01 | GuardDuty all Regions | | GuardDuty.1 | | |
-| MB-DET-02 | Security Hub with CIS v5 + FSBP | | | | |
+| MB-DET-02 | Security Hub CSPM with CIS v5 + FSBP | | | | |
 | MB-DET-03 | Inspector | | | | |
 | MB-DET-04 | Macie | manual | Macie.1 | | |
 | MB-DET-05 | Detective (optional) | | | | |
