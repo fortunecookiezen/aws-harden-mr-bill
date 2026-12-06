@@ -24,7 +24,7 @@ All of these only allow reading. If a check still returns `AccessDenied`, the sk
 
 > **Quickest way:** deploy one of the [sample templates](#sample-templates) instead of following the manual steps below.
 
-The name used on this page is **`MrBillSkill`** for the role and **`mrbill-audit`** for the CLI profile. You can choose other names; tell the skill which profile to use.
+The name used on this page is **`MrBillSkill`** for the role and **`mrbill-skill`** for the CLI profile. You can choose other names; tell the skill which profile to use. Release 0.2.0 and earlier named the profile `mrbill-audit`. If you already have that profile, you can keep using it: give its name to the skill.
 
 ---
 
@@ -96,7 +96,7 @@ The assignment takes a minute or two to finish. The analyst then sees `MrBillSki
 On the analyst's computer, with AWS CLI v2:
 
 ```bash
-aws configure sso --profile mrbill-audit
+aws configure sso --profile mrbill-skill
 ```
 
 The command asks a few questions:
@@ -113,7 +113,7 @@ A browser opens to sign in. Then choose the **management account** and the **`Mr
 The result in `~/.aws/config` looks like this:
 
 ```ini
-[profile mrbill-audit]
+[profile mrbill-skill]
 sso_session = company
 sso_account_id = 111122223333
 sso_role_name = MrBillSkill
@@ -129,7 +129,7 @@ sso_registration_scopes = sso:account:access
 When the session expires (after 4 hours with the setting above), sign in again with:
 
 ```bash
-aws sso login --profile mrbill-audit
+aws sso login --profile mrbill-skill
 ```
 
 ### Undo option A
@@ -144,7 +144,7 @@ aws sso-admin delete-account-assignment --instance-arn "$INSTANCE_ARN" \
 aws sso-admin delete-permission-set --instance-arn "$INSTANCE_ARN" --permission-set-arn "$PS_ARN"
 ```
 
-On the analyst's computer, delete the `[profile mrbill-audit]` section from `~/.aws/config`. If nothing else uses it, delete the `[sso-session …]` section too.
+On the analyst's computer, delete the `[profile mrbill-skill]` section from `~/.aws/config`. If nothing else uses it, delete the `[sso-session …]` section too.
 
 ---
 
@@ -158,7 +158,7 @@ As an administrator, in CloudShell. Replace `ANALYST_ARN` with the ARN of the an
 
 ```bash
 ANALYST_ARN="arn:aws:iam::111122223333:user/analyst"
-cat > /tmp/mrbill-audit-trust.json <<EOF
+cat > /tmp/mrbill-skill-trust.json <<EOF
 {
   "Version": "2012-10-17",
   "Statement": [{
@@ -171,7 +171,7 @@ cat > /tmp/mrbill-audit-trust.json <<EOF
 EOF
 aws iam create-role --role-name MrBillSkill --max-session-duration 14400 \
   --description "Read-only audit of the management account" \
-  --assume-role-policy-document file:///tmp/mrbill-audit-trust.json
+  --assume-role-policy-document file:///tmp/mrbill-skill-trust.json
 for p in SecurityAudit job-function/ViewOnlyAccess AWSBillingReadOnlyAccess; do
   aws iam attach-role-policy --role-name MrBillSkill --policy-arn "arn:aws:iam::aws:policy/$p"
 done
@@ -187,7 +187,7 @@ The trust policy only lets the named analyst assume the role, and only after sig
 Add this to `~/.aws/config`. `source_profile` is the analyst's existing profile, and `mfa_serial` is the ARN of their MFA device.
 
 ```ini
-[profile mrbill-audit]
+[profile mrbill-skill]
 role_arn = arn:aws:iam::111122223333:role/MrBillSkill
 source_profile = analyst
 mfa_serial = arn:aws:iam::111122223333:mfa/analyst
@@ -207,7 +207,7 @@ aws iam delete-role-policy --role-name MrBillSkill --policy-name MrBillSkillInli
 aws iam delete-role --role-name MrBillSkill
 ```
 
-Then delete the `[profile mrbill-audit]` section from `~/.aws/config`.
+Then delete the `[profile mrbill-skill]` section from `~/.aws/config`.
 
 ---
 
@@ -227,21 +227,21 @@ The [templates/](../templates/) folder creates the same role as the manual steps
 Run this on the analyst's computer:
 
 ```bash
-aws sts get-caller-identity --profile mrbill-audit
-aws organizations describe-organization --profile mrbill-audit \
+aws sts get-caller-identity --profile mrbill-skill
+aws organizations describe-organization --profile mrbill-skill \
   --query 'Organization.MasterAccountId' --output text
 ```
 
 **Good result:** the first command shows the management account ID and a role name containing `MrBillSkill`. The second command prints the same account ID.
 
-If you see `Token has expired` or `The SSO session associated with this profile has expired`, run `aws sso login --profile mrbill-audit`.
+If you see `Token has expired` or `The SSO session associated with this profile has expired`, run `aws sso login --profile mrbill-skill`.
 
 ## Using the profile with the Agent Toolkit for AWS (optional)
 
 If the [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws) `aws-core` plugin is installed in Claude Code, its AWS MCP server picks credentials from the `AWS_PROFILE` environment variable. To make sure it uses the audit role, start Claude Code with the profile set:
 
 ```bash
-AWS_PROFILE=mrbill-audit claude
+AWS_PROFILE=mrbill-skill claude
 ```
 
 The skill checks which identity the toolkit is using before it makes any account API call through it. If the identity doesn't match the audit profile, the skill uses the toolkit only for AWS documentation, and does all account checks with the AWS CLI and the profile you chose.

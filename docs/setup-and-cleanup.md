@@ -5,7 +5,7 @@ This page covers the whole life of an audit: create the read-only `MrBillSkill` 
 | Stage | Who | What | Section |
 | --- | --- | --- | --- |
 | 1 | Administrator | Create the `MrBillSkill` role in the management account | [Create the role](#1-create-the-role) |
-| 2 | Analyst | Create the `mrbill-audit` CLI profile and check it | [Create the profile](#2-create-the-cli-profile) |
+| 2 | Analyst | Create the `mrbill-skill` CLI profile and check it | [Create the profile](#2-create-the-cli-profile) |
 | 3 | Analyst | Run the skill | [Run the skill](#3-run-the-skill) |
 | 4 | Analyst | Keep a copy of the results and evidence, then delete the local copy | [Keep and remove the output](#4-keep-and-remove-the-output) |
 | 5 | Analyst | Remove the CLI profile | [Remove the profile](#5-remove-the-cli-profile) |
@@ -111,7 +111,7 @@ The analyst does this on their own computer.
 **Option A:**
 
 ```bash
-aws configure sso --profile mrbill-audit
+aws configure sso --profile mrbill-skill
 ```
 
 Answer the prompts with the AWS access portal URL and the Identity Center Region, then choose the **management account** and the **`MrBillSkill`** role. The [prompt-by-prompt answers](role-profile.md#step-3-the-analyst-creates-the-cli-profile) are in the role guide. An assignment can take a minute or two to appear.
@@ -119,7 +119,7 @@ Answer the prompts with the AWS access portal URL and the Identity Center Region
 **Option B:** add this to `~/.aws/config`, with your own account ID, source profile and MFA device:
 
 ```ini
-[profile mrbill-audit]
+[profile mrbill-skill]
 role_arn = arn:aws:iam::111122223333:role/MrBillSkill
 source_profile = analyst
 mfa_serial = arn:aws:iam::111122223333:mfa/analyst
@@ -130,8 +130,8 @@ region = us-east-1
 **Check it**, for either option:
 
 ```bash
-aws sts get-caller-identity --profile mrbill-audit --query Arn --output text
-aws organizations describe-organization --profile mrbill-audit --query Organization.MasterAccountId --output text
+aws sts get-caller-identity --profile mrbill-skill --query Arn --output text
+aws organizations describe-organization --profile mrbill-skill --query Organization.MasterAccountId --output text
 ```
 
 The first line should contain `MrBillSkill`. The account ID in it should match the second line.
@@ -140,11 +140,11 @@ The first line should contain `MrBillSkill`. The account ID in it should match t
 
 ## 3. Run the skill
 
-Start Claude Code in this repository, and ask it to audit the management account. Give it the profile name `mrbill-audit` when it asks. To run the checks without Claude:
+Start Claude Code in this repository, and ask it to audit the management account. Give it the profile name `mrbill-skill` when it asks. To run the checks without Claude:
 
 ```bash
-aws sso login --profile mrbill-audit     # option A, when the session has expired
-scripts/run-baseline.sh mrbill-audit
+aws sso login --profile mrbill-skill     # option A, when the session has expired
+scripts/run-baseline.sh mrbill-skill
 ```
 
 A run produces:
@@ -191,9 +191,9 @@ To remove everything CloudShell stored, use **Delete** in the CloudShell **Actio
 aws sso logout   # option A: signs out of every IAM Identity Center session cached on this computer
 ```
 
-Then open `~/.aws/config` in a text editor and delete the `[profile mrbill-audit]` section. For option A, also delete the `[sso-session …]` section if no other profile uses it. The AWS CLI has no command that removes a profile.
+Then open `~/.aws/config` in a text editor and delete the `[profile mrbill-skill]` section. For option A, also delete the `[sso-session …]` section if no other profile uses it. The AWS CLI has no command that removes a profile.
 
-If you started Claude Code with `AWS_PROFILE=mrbill-audit`, close that terminal or run `unset AWS_PROFILE`.
+If you started Claude Code with `AWS_PROFILE=mrbill-skill`, close that terminal or run `unset AWS_PROFILE`.
 
 ---
 
@@ -266,7 +266,7 @@ aws iam get-role --role-name MrBillSkill >/dev/null 2>&1 && echo "STILL PRESENT:
 **On the analyst's computer:**
 
 ```bash
-aws configure list-profiles | grep -x mrbill-audit || echo "Profile mrbill-audit is gone"
+aws configure list-profiles | grep -x mrbill-skill || echo "Profile mrbill-skill is gone"
 left=$(find results evidence -type f 2>/dev/null); echo "${left:-No local results or evidence}"
 ```
 

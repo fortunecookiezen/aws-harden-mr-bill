@@ -29,7 +29,7 @@ Each run produces:
      --capabilities CAPABILITY_NAMED_IAM --parameter-overrides AnalystArn=<analyst-arn>
    ```
 
-2. **Analyst:** create the `mrbill-audit` CLI profile, then ask Claude Code to audit the management account with it, or run `scripts/run-baseline.sh mrbill-audit`.
+2. **Analyst:** create the `mrbill-skill` CLI profile, then ask Claude Code to audit the management account with it, or run `scripts/run-baseline.sh mrbill-skill`.
 3. **Analyst:** open `results/<date>/results.md`.
 4. **Afterwards:** archive `results/` and `evidence/` to your evidence store, delete the local copy, remove the profile, and have the administrator delete the stack (`aws cloudformation delete-stack --stack-name mrbill-skill`).
 
