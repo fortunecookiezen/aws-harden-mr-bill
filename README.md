@@ -12,3 +12,22 @@ A Claude skill that helps a security analyst check an AWS Organizations manageme
 - [scripts/run-baseline.sh](scripts/run-baseline.sh): runs every check with one profile and saves the output to `evidence/`
 
 The skill uses the [Agent Toolkit for AWS](https://github.com/aws/agent-toolkit-for-aws) when it is installed (for AWS documentation lookups and AWS skills), but doesn't need it.
+
+## Releases
+
+Analysts run the skill from a release tag. After merging changes to `main`, a maintainer tags a release:
+
+```bash
+./tag_release.sh 0.1.0    # creates and pushes v0.1.0
+```
+
+The script refuses to run with uncommitted or untracked files, or if the tag already exists, and tags the newest commit on `origin/main`. Bump the **minor** version for any change that can change a result (adding, removing or rewording a check's command or pass condition, or changing the runner), the **major** version for a change that makes earlier evidence or results checklists incomparable (renumbered check IDs, a changed results format), and the **patch** version for documentation-only changes.
+
+## Security scanning and evidence protection
+
+- **Secrets and misconfigurations:** the `scan` workflow runs Trivy on every push and pull request to `main` and weekly. Results appear in the repository's Security tab, and the workflow fails if a secret (an access key, token or private key) is committed.
+- **Audit evidence:** `evidence/` holds real account data and is git-ignored. The `no-audit-evidence` workflow fails any push or pull request that tracks a file under `evidence/`, and a local pre-commit hook blocks such a commit before it is made. Enable the hook once per clone:
+
+  ```bash
+  git config core.hooksPath .githooks
+  ```
