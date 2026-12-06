@@ -100,7 +100,10 @@ mkdir -p "$OUT"
 # so an empty result is never mistaken for a pass.
 or_none() { local o; o=$("$@" 2>&1); if [ -n "$o" ]; then echo "$o"; else echo "(none found)"; fi; }
 # Run a command, show its output on screen, and also save it to a named file.
-save() { local name="$1"; shift; or_none "$@" | tee "$OUT/$name"; }
+save() { local name="$1"; shift; or_none "$@" | keep $name; }
+# Read piped output, print "(none found)" if there was none, and save it to a
+# named file. "keep -a name" adds to the file instead of replacing it.
+keep() { local a=; [ "$1" = -a ] && { a=-a; shift; }; local o; o=$(cat); [ -n "$o" ] || o="(none found)"; printf '%s\n' "$o" | tee $a "$OUT/$1"; }
 # List the organization policies of one type and where each one is attached.
 policies_with_targets() {
   local ids p name targets
@@ -207,7 +210,7 @@ save pre-04-delegated-admins.txt aws organizations list-delegated-administrators
 for id in $(aws organizations list-delegated-administrators --query 'DelegatedAdministrators[].Id' --output text); do
   echo "== $id"; aws organizations list-delegated-services-for-account --account-id "$id" \
     --query 'DelegatedServices[].ServicePrincipal' --output text
-done | tee "$OUT/pre-04-delegated-services.txt"
+done | keep pre-04-delegated-services.txt
 ```
 
 **Pass when:** there is nothing to pass or fail yet. Keep the output; sections 4 to 6 use it.
@@ -227,7 +230,7 @@ for r in $REGIONS; do
   rds=$(aws rds describe-db-instances --region "$r" --query 'length(DBInstances)' --output text 2>/dev/null)
   vpc=$(aws ec2 describe-vpcs --region "$r" --filters Name=is-default,Values=false --query 'length(Vpcs)' --output text 2>/dev/null)
   echo "$r  EC2=$ec2  Lambda=$lam  RDS=$rds  non-default-VPCs=$vpc"
-done | tee "$OUT/pre-05-workloads.txt"
+done | keep pre-05-workloads.txt
 save pre-05-s3-buckets.txt aws s3api list-buckets --query 'Buckets[].[Name,CreationDate]' --output table
 ```
 
@@ -267,7 +270,7 @@ save con-01-contact.json aws account get-contact-information
 for t in SECURITY BILLING OPERATIONS; do
   echo "== $t"
   aws account get-alternate-contact --alternate-contact-type "$t" 2>&1
-done | tee "$OUT/con-02-alternate-contacts.txt"
+done | keep con-02-alternate-contacts.txt
 ```
 
 **Pass when:** all three return a contact. Use a shared team mailbox and phone number, not one person's. `ResourceNotFoundException` means the contact is not set, which is a fail.
@@ -288,7 +291,7 @@ for id in $(aws organizations list-accounts --query 'Accounts[?State==`ACTIVE`].
   c=$(aws account get-alternate-contact --account-id "$id" --alternate-contact-type SECURITY \
        --query 'AlternateContact.EmailAddress' --output text 2>&1 | head -1)
   echo "$id  $c"
-done | tee "$OUT/con-03-member-security-contacts.txt"
+done | keep con-03-member-security-contacts.txt
 ```
 
 **Pass when:** every member account shows a security email address.
@@ -432,10 +435,10 @@ save iam-02-password-policy.json aws iam get-account-password-policy
 ```bash
 echo "Console users WITHOUT MFA:" | tee "$OUT/iam-03-users-without-mfa.txt"
 awk -F, 'NR>1 && $1!="<root_account>" && $4=="true" && $8=="false"{print "  "$1}' \
-  "$OUT/credential-report.csv" | tee -a "$OUT/iam-03-users-without-mfa.txt"
+  "$OUT/credential-report.csv" | keep -a iam-03-users-without-mfa.txt
 ```
 
-**Pass when:** no names are printed under the heading.
+**Pass when:** the heading is followed by `(none found)`.
 
 **Fix risk:** Medium. Each user must register a device. Contact them before you enforce MFA.
 
@@ -458,10 +461,10 @@ while IFS=, read -r u pw pwlast k1 k1last k2 k2last; do
     if [ "$3" = "N/A" ] || [ "$3" = "no_information" ] || [[ "$3" < "$cutoff" ]]; then
       echo "$u | $1 | $3"; fi; }
   check password "$pw" "$pwlast"; check access_key_1 "$k1" "$k1last"; check access_key_2 "$k2" "$k2last"
-done | tee -a "$OUT/iam-04-unused-credentials.txt"
+done | keep -a iam-04-unused-credentials.txt
 ```
 
-**Pass when:** nothing is listed under the heading line.
+**Pass when:** the heading line is followed by `(none found)`.
 
 **Fix risk:** Medium. **Deactivate** a key first (deactivation can be undone) and delete it only after a waiting period.
 
@@ -476,7 +479,7 @@ done | tee -a "$OUT/iam-04-unused-credentials.txt"
 ```bash
 echo "user | key1 active, rotated | key2 active, rotated" | tee "$OUT/iam-05-access-keys.txt"
 awk -F, 'NR>1 && ($9=="true" || $14=="true"){print $1" | "$9", "$10" | "$14", "$15}' \
-  "$OUT/credential-report.csv" | tee -a "$OUT/iam-05-access-keys.txt"
+  "$OUT/credential-report.csv" | keep -a iam-05-access-keys.txt
 ```
 
 **Pass when:** there are no active keys at all (best), or every active key was rotated within the last 90 days and no user has both keys active.
@@ -496,10 +499,10 @@ for u in $(aws iam list-users --query 'Users[].UserName' --output text); do
   a=$(aws iam list-attached-user-policies --user-name "$u" --query 'AttachedPolicies[].PolicyName' --output text)
   i=$(aws iam list-user-policies --user-name "$u" --query 'PolicyNames' --output text)
   [ -n "$a$i" ] && echo "$u  attached: $a  inline: $i"
-done | tee "$OUT/iam-06-user-policies.txt"
+done | keep iam-06-user-policies.txt
 ```
 
-**Pass when:** nothing is printed.
+**Pass when:** it prints `(none found)`.
 
 **Fix risk:** Low to Medium. Add the user to a group with the same rights first, then remove the direct policy.
 
@@ -518,7 +521,7 @@ for arn in $(aws iam list-policies --scope Local --only-attached --query 'Polici
   aws iam get-policy-version --policy-arn "$arn" --version-id "$v" --query 'PolicyVersion.Document' --output json |
     jq -e '[.Statement] | flatten | any(.Effect=="Allow" and ((.Action|tostring)|test("^\"?\\*\"?$|\\[\"\\*\"\\]")) and ((.Resource|tostring)|test("^\"?\\*\"?$|\\[\"\\*\"\\]")))' >/dev/null &&
     echo "FULL ADMIN: $arn"
-done | tee "$OUT/iam-07-full-admin-policies.txt"
+done | keep iam-07-full-admin-policies.txt
 
 # Who holds AWS-managed AdministratorAccess directly in IAM
 save iam-07-administratoraccess.json aws iam list-entities-for-policy \
@@ -594,7 +597,7 @@ save iam-10-server-certs.txt aws iam list-server-certificates \
 for r in $REGIONS; do
   echo "== $r"; aws accessanalyzer list-analyzers --region "$r" \
     --query 'analyzers[].[name,type,status]' --output text 2>&1
-done | tee "$OUT/iam-11-access-analyzer.txt"
+done | keep iam-11-access-analyzer.txt
 ```
 
 **Pass when:** every Region has an active analyzer of type `ORGANIZATION`. An `ACCOUNT` analyzer meets the CIS check but only covers the account it is in.
@@ -631,7 +634,7 @@ roles=$(aws iam list-roles --output json)
   echo "== Sign-in providers registered in IAM"
   or_none aws iam list-saml-providers --query 'SAMLProviderList[].Arn' --output text
   or_none aws iam list-open-id-connect-providers --query 'OpenIDConnectProviderList[].Arn' --output text
-} | tee "$OUT/iam-12-outside-trust-roles.txt"
+} | keep iam-12-outside-trust-roles.txt
 ```
 
 The second list skips roles under `/aws-reserved/`, which IAM Identity Center creates and manages for you.
@@ -661,14 +664,14 @@ for p in $(aws organizations list-policies --filter SERVICE_CONTROL_POLICY --que
   aws organizations describe-policy --policy-id "$p" --query 'Policy.Content' --output text > "$OUT/scp/$p.json"
   targets=$(aws organizations list-targets-for-policy --policy-id "$p" --query 'Targets[].Name' --output text)
   echo "$p  $name  ->  ${targets:-<not attached>}"
-done | tee "$OUT/org-01-scps.txt"
+done | keep org-01-scps.txt
 
 echo "--- Which protective actions appear in any SCP:" | tee -a "$OUT/org-01-scps.txt"
 for a in organizations:LeaveOrganization cloudtrail:StopLogging cloudtrail:DeleteTrail \
          guardduty:DeleteDetector config:StopConfigurationRecorder securityhub:DisableSecurityHub \
          access-analyzer:DeleteAnalyzer aws:RequestedRegion "root"; do
   grep -lqi "$a" "$OUT"/scp/*.json 2>/dev/null && echo "  found:   $a" || echo "  MISSING: $a"
-done | tee -a "$OUT/org-01-scps.txt"
+done | keep -a org-01-scps.txt
 ```
 
 **Pass when:** `SERVICE_CONTROL_POLICY` shows as enabled in MB-PRE-04, at least one SCP besides `FullAWSAccess` is attached to the root or to every OU, and the protective actions show as `found`. `root` refers to a statement that blocks root user actions in member accounts. `aws:RequestedRegion` refers to Region restriction, which is optional but recommended.
@@ -684,7 +687,7 @@ done | tee -a "$OUT/org-01-scps.txt"
 **Check:**
 
 ```bash
-policies_with_targets RESOURCE_CONTROL_POLICY | tee "$OUT/org-02-rcps.txt"
+policies_with_targets RESOURCE_CONTROL_POLICY | keep org-02-rcps.txt
 ```
 
 **Pass when:** `RESOURCE_CONTROL_POLICY` shows as enabled in MB-PRE-04, and at least one RCP of your own (not only the AWS-managed `RCPFullAWSAccess`) is attached to the root or to every OU. At a minimum it should require TLS and limit access to principals in your organization. A policy that exists but shows `<not attached>` does nothing; record it as a fail.
@@ -702,7 +705,7 @@ policies_with_targets RESOURCE_CONTROL_POLICY | tee "$OUT/org-02-rcps.txt"
 ```bash
 for f in DECLARATIVE_POLICY_EC2 BACKUP_POLICY TAG_POLICY AISERVICES_OPT_OUT_POLICY; do
   echo "== $f"; policies_with_targets "$f"
-done | tee "$OUT/org-03-other-policies.txt"
+done | keep org-03-other-policies.txt
 ```
 
 **Pass when:** which of these you need depends on your environment, so treat this as a review rather than pass/fail. Write down for each type whether it is used, where it is attached, and why. At a minimum, AWS recommends an AI services opt-out policy if your data handling rules require it, and a declarative policy that blocks public snapshots and AMIs.
@@ -763,7 +766,7 @@ for t in $(aws cloudtrail describe-trails --query 'trailList[].TrailARN' --outpu
   echo "== $t"
   aws cloudtrail get-trail-status --name "$t" --query '{IsLogging:IsLogging,LatestDelivery:LatestDeliveryTime,LatestDeliveryError:LatestDeliveryError}'
   aws cloudtrail get-event-selectors --trail-name "$t"
-done 2>&1 | tee "$OUT/log-01-trail-status.json"
+done 2>&1 | keep log-01-trail-status.json
 ```
 
 **Pass when:** at least one trail has `Org: true` and `MultiRegion: true`, `IsLogging` is `true` with a recent `LatestDelivery` and no delivery error, and its event selectors record **all** management events (`ReadWriteType: All`, or advanced selectors that include management events with no read/write filter).
@@ -812,7 +815,7 @@ echo "Trail bucket: $B"
   echo "== Versioning / MFA delete"; aws s3api get-bucket-versioning --bucket "$B"
   echo "== Object Lock";       aws s3api get-object-lock-configuration --bucket "$B"
   echo "== Bucket policy";     aws s3api get-bucket-policy --bucket "$B" --query Policy --output text | jq .
-} 2>&1 | tee "$OUT/log-04-trail-bucket.txt"
+} 2>&1 | keep log-04-trail-bucket.txt
 ```
 
 **Pass when:** all four public access block settings are `true`, access logging points to another bucket (`(none found)` means it is off), versioning is `Enabled`, the bucket policy denies requests where `aws:SecureTransport` is `false`, and only CloudTrail can write. MFA delete and Object Lock are strongly recommended (CIS 2.1.2 asks for MFA delete). `AccessDenied` or `NoSuchBucket` usually means the bucket is in another account.
@@ -846,7 +849,7 @@ for r in $REGIONS; do
   role=$(aws configservice describe-configuration-recorders --region "$r" \
         --query 'ConfigurationRecorders[0].roleARN' --output text 2>/dev/null)
   echo "$r  recording/lastStatus=${rec:-NONE}  role=${role:-NONE}"
-done | tee "$OUT/log-06-config.txt"
+done | keep log-06-config.txt
 save log-06-aggregators.json aws configservice describe-configuration-aggregators
 ```
 
@@ -874,7 +877,7 @@ for r in $REGIONS; do
   d=$(aws guardduty list-detectors --region "$r" --query 'DetectorIds[0]' --output text 2>/dev/null)
   if [ "$d" = "None" ] || [ -z "$d" ]; then echo "$r  NO DETECTOR"; else
     s=$(aws guardduty get-detector --region "$r" --detector-id "$d" --query Status --output text); echo "$r  $s"; fi
-done | tee "$OUT/det-01-guardduty.txt"
+done | keep det-01-guardduty.txt
 ```
 
 **Pass when:** a delegated administrator is listed, and every Region shows `ENABLED`.
@@ -897,7 +900,7 @@ for r in $REGIONS; do
   echo "== $r"
   or_none aws securityhub get-enabled-standards --region "$r" \
     --query 'StandardsSubscriptions[].[StandardsArn,StandardsStatus]' --output text | head -5
-done | tee "$OUT/det-02-securityhub.txt"
+done | keep det-02-securityhub.txt
 ```
 
 **Pass when:** a delegated administrator is listed, and each Region shows `cis-aws-foundations-benchmark/v/5.0.0` and `aws-foundational-security-best-practices/v/1.0.0` as `READY`.
@@ -987,7 +990,7 @@ save det-06-eventbridge-rules.txt aws events list-rules \
 ```bash
 aws events list-rules --region us-east-1 --output json |
   jq -r '.Rules[] | select((.EventPattern // "") | test("Root|root")) | "\(.Name)  \(.State)"' |
-  tee "$OUT/det-07-root-alert-rules.txt"
+  keep det-07-root-alert-rules.txt
 ```
 
 Also check whether GuardDuty is on (MB-DET-01). It reports root credential use as a finding (`Policy:IAMUser/RootCredentialUsage`).
@@ -1030,7 +1033,7 @@ save data-01-s3-account-bpa.json aws s3control get-public-access-block --account
 for b in $(aws s3api list-buckets --query 'Buckets[].Name' --output text); do
   p=$(aws s3api get-bucket-policy --bucket "$b" --query Policy --output text 2>/dev/null)
   echo "$p" | grep -q '"aws:SecureTransport"' && echo "OK      $b" || echo "MISSING $b"
-done | tee "$OUT/data-02-bucket-tls.txt"
+done | keep data-02-bucket-tls.txt
 ```
 
 **Pass when:** every bucket shows `OK`. Open each bucket policy to confirm the statement is a `Deny` when `aws:SecureTransport` is `false`. An RCP that requires TLS (MB-ORG-02) does not cover this account.
@@ -1048,7 +1051,7 @@ done | tee "$OUT/data-02-bucket-tls.txt"
 ```bash
 for r in $REGIONS; do
   echo "$r  $(aws ec2 get-ebs-encryption-by-default --region "$r" --query EbsEncryptionByDefault --output text)"
-done | tee "$OUT/data-03-ebs-default-encryption.txt"
+done | keep data-03-ebs-default-encryption.txt
 ```
 
 **Pass when:** every Region shows `True`.
@@ -1068,7 +1071,7 @@ for r in $REGIONS; do
   s=$(aws ec2 get-snapshot-block-public-access-state --region "$r" --query State --output text 2>&1)
   i=$(aws ec2 get-image-block-public-access-state --region "$r" --query ImageBlockPublicAccessState --output text 2>&1)
   echo "$r  snapshots=$s  images=$i"
-done | tee "$OUT/data-04-public-sharing-blocks.txt"
+done | keep data-04-public-sharing-blocks.txt
 ```
 
 **Pass when:** snapshots show `block-all-sharing` and images show `block-new-sharing` in every Region.
@@ -1093,10 +1096,10 @@ for r in $REGIONS; do
       echo "$r  $k  rotation=$rot";;
     esac
   done
-done | tee "$OUT/data-05-kms-rotation.txt"
+done | keep data-05-kms-rotation.txt
 ```
 
-**Pass when:** every listed key shows `rotation=True`. If nothing is listed, there are no customer-managed symmetric keys; mark the check "Not applicable".
+**Pass when:** every listed key shows `rotation=True`. If it prints `(none found)`, there are no customer-managed symmetric keys; mark the check "Not applicable".
 
 **Fix risk:** Low. Rotation is transparent to applications.
 
@@ -1120,7 +1123,7 @@ for r in $REGIONS; do
   [ "$v" = "None" ] && { echo "$r  no default VPC"; continue; }
   n=$(aws ec2 describe-network-interfaces --region "$r" --filters Name=vpc-id,Values="$v" --query 'length(NetworkInterfaces)' --output text)
   echo "$r  $v  network-interfaces-in-use=$n"
-done | tee "$OUT/net-01-default-vpcs.txt"
+done | keep net-01-default-vpcs.txt
 ```
 
 **Pass when:** every Region shows `no default VPC`, or the default VPC has `0` network interfaces in use. An unused default VPC is a candidate for removal.
@@ -1140,10 +1143,10 @@ for r in $REGIONS; do
   aws ec2 describe-security-groups --region "$r" --filters Name=group-name,Values=default \
     --query 'SecurityGroups[?length(IpPermissions)>`0` || length(IpPermissionsEgress)>`0`].[GroupId,VpcId]' --output text |
     sed "s/^/$r  HAS RULES  /"
-done | tee "$OUT/net-02-default-sg.txt"
+done | keep net-02-default-sg.txt
 ```
 
-**Pass when:** nothing is printed.
+**Pass when:** it prints `(none found)`.
 
 **Fix risk:** Low if nothing uses the group. Check MB-NET-01 output first.
 
@@ -1167,10 +1170,10 @@ for r in $REGIONS; do
     select(.Egress==false and .RuleAction=="allow" and (.CidrBlock=="0.0.0.0/0" or .Ipv6CidrBlock=="::/0")) |
     select(.Protocol=="-1" or ((.PortRange.From // 0) <= 3389 and (.PortRange.To // 65535) >= 22)) |
     "\($r)  NACL \($n.NetworkAclId)  rule \(.RuleNumber)"'
-done | tee "$OUT/net-03-open-admin-ports.txt"
+done | keep net-03-open-admin-ports.txt
 ```
 
-**Pass when:** nothing is printed. This check casts a wide net: a range that spans 22 to 3389 is flagged even if neither port is used. The default NACL in every default VPC allows all traffic, so it shows up here too; that is the CIS finding for NACLs.
+**Pass when:** it prints `(none found)`. This check casts a wide net: a range that spans 22 to 3389 is flagged even if neither port is used. The default NACL in every default VPC allows all traffic, so it shows up here too; that is the CIS finding for NACLs.
 
 **Fix risk:** Medium. Confirm nobody relies on the rule. Use Systems Manager Session Manager instead of open SSH or RDP.
 
@@ -1188,10 +1191,10 @@ for r in $REGIONS; do
     n=$(aws ec2 describe-flow-logs --region "$r" --filter Name=resource-id,Values="$v" --query 'length(FlowLogs)' --output text)
     [ "$n" = "0" ] && echo "$r  $v  NO FLOW LOGS"
   done
-done | tee "$OUT/net-04-flow-logs.txt"
+done | keep net-04-flow-logs.txt
 ```
 
-**Pass when:** nothing is printed. Removing unused default VPCs (MB-NET-01) is often simpler than adding flow logs to them.
+**Pass when:** it prints `(none found)`. Removing unused default VPCs (MB-NET-01) is often simpler than adding flow logs to them.
 
 **Fix risk:** Low. It adds log storage charges.
 
@@ -1208,7 +1211,7 @@ for r in $REGIONS; do
   echo "$r  default=$(aws ec2 get-instance-metadata-defaults --region "$r" --query 'AccountLevel.HttpTokens' --output text)"
   aws ec2 describe-instances --region "$r" \
     --query 'Reservations[].Instances[?MetadataOptions.HttpTokens!=`required`].InstanceId' --output text | sed "s/^/$r  IMDSv1 allowed: /"
-done | tee "$OUT/net-05-imds.txt"
+done | keep net-05-imds.txt
 ```
 
 **Pass when:** every Region's default shows `required`, and no running instances are listed with IMDSv1 allowed. `None` for the default means no account default is set.
@@ -1269,7 +1272,7 @@ save bill-02-anomaly-subscriptions.json aws ce get-anomaly-subscriptions \
 for p in AWSBillingReadOnlyAccess Billing AWSBillingConductorFullAccess; do
   echo "== $p"; aws iam list-entities-for-policy --policy-arn "arn:aws:iam::aws:policy/$p" --output json 2>/dev/null |
     jq -r '(.PolicyUsers[]?.UserName|"user  "+.), (.PolicyGroups[]?.GroupName|"group "+.), (.PolicyRoles[]?.RoleName|"role  "+.)'
-done | tee "$OUT/bill-03-billing-access.txt"
+done | keep bill-03-billing-access.txt
 ```
 
 Also check IAM Identity Center permission sets that include billing policies. Then, in the console, check **Account → IAM user and role access to Billing information**. This setting can't be read with the CLI. Take a screenshot as evidence.
@@ -1338,7 +1341,7 @@ Also check IAM Identity Center permission sets that include billing policies. Th
 ```bash
 save ir-04-backup-global.json aws backup describe-global-settings
 aws organizations list-policies --filter BACKUP_POLICY --query 'Policies[].[Id,Name]' --output text \
-  | tee "$OUT/ir-04-backup-policies.txt"
+  | keep ir-04-backup-policies.txt
 ```
 
 **Pass when:** if the organization has workloads with data to protect, an organization backup policy exists and the security or backup team can show a recent successful restore. Cross-account backup (`isCrossAccountBackupEnabled`) is on if backups are copied to a separate backup account. For the management account itself, with no workloads, record "Not applicable" here.
