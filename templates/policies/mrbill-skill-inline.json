@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadOnlyGapsInManagedPolicies",
+      "Effect": "Allow",
+      "Action": [
+        "account:GetContactInformation",
+        "ce:GetAnomalyMonitors",
+        "ce:GetAnomalySubscriptions",
+        "detective:ListOrganizationAdminAccount",
+        "macie2:GetMacieSession",
+        "macie2:ListOrganizationAdminAccounts"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

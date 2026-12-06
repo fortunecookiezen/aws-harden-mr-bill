@@ -14,7 +14,7 @@ The checks live in [docs/hardening-baseline.md](docs/hardening-baseline.md) (60 
 1. **Read only.** Run only the commands in `docs/hardening-baseline.md`, or other `get`, `list` and `describe` calls. Never run a command that creates, changes or deletes anything, even if the analyst asks during this phase. Instead, record the change as a recommended fix in the results.
 2. **Management account only.** Stop if the profile is not signed in to the organization's management account.
 3. **Never ask for access keys or secrets.** Credentials come from an AWS CLI profile the analyst sets up. If a session has expired, the analyst signs in again themselves.
-4. **Evidence is sensitive.** Output includes account IDs, email addresses, user names and policies. Keep it in `evidence/`, which git ignores. Never send it to any outside service, and never commit it.
+4. **Evidence is sensitive.** Output includes account IDs, email addresses, user names and policies. Keep raw output in `evidence/` and the checklist in `results/`. Git ignores both, and a pre-commit hook and a CI check block them. Never send either to any outside service, and never commit them.
 5. **Explain in plain language.** The analyst may be new to this. Say what each finding means and why it matters, not just the control ID.
 
 ## Step 1: Ask for the role profile
@@ -26,7 +26,7 @@ The checks live in [docs/hardening-baseline.md](docs/hardening-baseline.md) (60 
    ```
 
 2. Ask the analyst which profile is their **read-only audit profile for the management account**. Offer the listed names as choices, plus "I don't have one yet".
-3. If they don't have one, walk them through [docs/role-profile.md](docs/role-profile.md). Recommend option A, an IAM Identity Center permission set named `MrBillAudit`. Creating the role needs an administrator. Don't do it yourself: it is a change to the account. Wait until the profile exists.
+3. If they don't have one, walk them through [docs/role-profile.md](docs/role-profile.md). Recommend option A, an IAM Identity Center permission set named `MrBillSkill`. Creating the role needs an administrator. Don't do it yourself: it is a change to the account. Wait until the profile exists.
 4. Check the profile:
 
    ```bash
@@ -37,7 +37,7 @@ The checks live in [docs/hardening-baseline.md](docs/hardening-baseline.md) (60 
    - **Expired session or token:** ask the analyst to run `aws sso login --profile <profile>`. If the `signing-in-to-aws` skill is available, use it to guide them.
    - **Account doesn't match the management account:** stop and say so.
 
-5. **Check that the role is really read-only.** Use the role name from the caller ARN. For an IAM Identity Center role, that is the part after `assumed-role/`, for example `AWSReservedSSO_MrBillAudit_…`.
+5. **Check that the role is really read-only.** Use the role name from the caller ARN. For an IAM Identity Center role, that is the part after `assumed-role/`, for example `AWSReservedSSO_MrBillSkill_…`.
 
    ```bash
    aws iam list-attached-role-policies --profile <profile> --role-name <role-name> --query 'AttachedPolicies[].PolicyName'
@@ -82,7 +82,7 @@ Run all checks with the runner script:
 scripts/run-baseline.sh <profile>
 ```
 
-The script stops before running anything if the profile doesn't work, isn't in the management account, or if the document contains any command that could change settings. It writes one file per check to `evidence/<date>/` and a full log to `evidence/run-<timestamp>.log`. It loops over every enabled Region, so it takes several minutes. Run it in the background and tell the analyst it's running.
+The script stops before running anything if the profile doesn't work, isn't in the management account, or if the document contains any command that could change settings. It writes one file per check to `evidence/<date>/`, a full log to `evidence/run-<timestamp>.log`, and creates `results/<date>/` for the checklist. It loops over every enabled Region, so it takes several minutes. Run it in the background and tell the analyst it's running.
 
 If the analyst would rather run checks one at a time, or wants to run them in AWS CloudShell, point them to the document. Every check there can be pasted on its own after the setup block and MB-PRE-01.
 
@@ -94,12 +94,13 @@ If the analyst would rather run checks one at a time, or wants to run them in AW
    - **Unable**, when the check is manual, needs the security account or the console, or was blocked by `AccessDenied`. Name the missing permission.
    - **Review**, when the document asks for a judgment rather than pass or fail
 2. Separate problems with the checks from problems with the account. If a command itself failed (a syntax error, or a CLI option that has changed), say so, and suggest a fix to `docs/hardening-baseline.md`. Don't count it against the account.
-3. Write `evidence/<date>/results.md` with:
-   - the account, the role used and the commit of the checks document
+3. Write `results/<date>/results.md` with:
+   - the account, the role used, the release tag or commit of the checks document, and a link to the run log
    - a count of each result
    - a short **Fix first** list: organization-wide and admin-access problems first
-   - the full checklist table from the document, with Result and Notes filled in, naming the specific users, roles, buckets, policies and Regions involved
-4. Use the toolkit's documentation tools, when they are available, to confirm anything you're unsure about. Never guess a control ID.
+   - the full checklist table from the document, with Result and Notes filled in, naming the specific users, roles, buckets, policies and Regions involved, and an **Evidence** column
+4. **Link every result to its evidence.** Use paths relative to the results file, so the links work in any markdown viewer and in a zipped copy of both folders: `[con-02](../../evidence/<date>/con-02-alternate-contacts.txt)`. A check's evidence files start with its ID in lower case without `MB-`, for example MB-CON-02 → `con-02-*`. If a check reads another check's output (its **Check** line names the check or file, for example MB-LOG-02 reads `log-01-trails.json`), link that file. For a check with no evidence at all (a manual or console check), write "manual" and say in Notes what the analyst should keep, such as a screenshot.
+5. Use the toolkit's documentation tools, when they are available, to confirm anything you're unsure about. Never guess a control ID.
 
 ## Step 5: Report to the analyst
 
@@ -108,6 +109,6 @@ Give a short summary in the conversation:
 - the counts
 - the **Fix first** items, each in one plain sentence
 - what you couldn't check, and who can, for example "needs the security account" or "needs the console"
-- where the files are
+- the path to `results/<date>/results.md`, which links to every evidence file
 
 Don't offer to fix anything in this phase. If asked, explain that fixes, each with an undo step, are planned for the next phase. Record the request in the results notes.

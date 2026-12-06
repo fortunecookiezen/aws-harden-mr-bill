@@ -1,0 +1,83 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Sample read-only IAM role (MrBillSkill) for the aws-harden-mr-bill skill,
+  for organizations that don't use IAM Identity Center. Deploy in the
+  management account. See docs/role-profile.md, option B.
+
+Parameters:
+  AnalystArn:
+    Type: String
+    AllowedPattern: "^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:(user|role)/.+$"
+    Description: >-
+      ARN of the analyst's IAM user or role that may assume MrBillSkill,
+      for example arn:aws:iam::111122223333:user/analyst
+  AllowCloudShell:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Add CloudShell access with file downloads but without uploads, for
+      analysts who run the checks by hand in CloudShell (see check MB-IAM-09).
+
+Conditions:
+  CloudShell: !Equals [!Ref AllowCloudShell, "true"]
+
+Resources:
+  MrBillSkillRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: MrBillSkill
+      Description: Read-only audit of the management account
+      MaxSessionDuration: 14400
+      # Only the named analyst, and only after signing in with MFA.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref AnalystArn
+            Action: sts:AssumeRole
+            Condition:
+              Bool:
+                aws:MultiFactorAuthPresent: "true"
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/SecurityAudit
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AWSBillingReadOnlyAccess
+      Policies:
+        - PolicyName: MrBillSkillInline
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Read-only calls the checks make that the managed policies leave out.
+              - Sid: ReadOnlyGapsInManagedPolicies
+                Effect: Allow
+                Action:
+                  - account:GetContactInformation
+                  - ce:GetAnomalyMonitors
+                  - ce:GetAnomalySubscriptions
+                  - detective:ListOrganizationAdminAccount
+                  - macie2:GetMacieSession
+                  - macie2:ListOrganizationAdminAccounts
+                Resource: "*"
+              - !If
+                - CloudShell
+                - Sid: CloudShellWithoutUploads
+                  Effect: Allow
+                  Action:
+                    - cloudshell:CreateEnvironment
+                    - cloudshell:CreateSession
+                    - cloudshell:DeleteEnvironment
+                    - cloudshell:DescribeEnvironments
+                    - cloudshell:GetEnvironmentStatus
+                    - cloudshell:PutCredentials
+                    - cloudshell:StartEnvironment
+                    - cloudshell:StopEnvironment
+                    - cloudshell:GetFileDownloadUrls
+                  Resource: "*"
+                - !Ref AWS::NoValue
+
+Outputs:
+  RoleArn:
+    Description: ARN of the MrBillSkill role, for role_arn in the CLI profile
+    Value: !GetAtt MrBillSkillRole.Arn
