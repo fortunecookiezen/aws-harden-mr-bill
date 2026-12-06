@@ -63,4 +63,7 @@ echo "Running checks. Evidence: $EVIDENCE/$(date +%Y-%m-%d)/  Log: $LOG"
 bash "$WORK/checks.sh" > "$LOG" 2>&1
 echo "Done. $(grep -c '######## check block' "$LOG") check blocks ran."
 echo "Errors to review (AccessDenied means the profile lacks a permission; the check is 'Unable'):"
-grep -E 'AccessDenied|UnauthorizedOperation|not authorized' "$LOG" | sort | uniq -c | head -20 || echo "  none"
+# Macie answers "AccessDeniedException ... Macie is not enabled" when it is simply off.
+# That is a finding for MB-DET-04, not a missing permission, so leave it out here.
+denied=$(grep -E 'AccessDenied|UnauthorizedOperation|not authorized' "$LOG" | grep -v 'Macie is not enabled' | sort | uniq -c | head -20)
+echo "${denied:-  none}"
