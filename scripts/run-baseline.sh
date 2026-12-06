@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run every read-only check in docs/hardening-baseline.md with one AWS CLI profile
-# and save the output under evidence/<date>/.
+# and save the output under evidence/<date>/. The results checklist goes in
+# results/<date>/results.md, next to evidence/, and links to the evidence files.
 #
 # Usage: scripts/run-baseline.sh <aws-profile> [evidence-dir]
 #
@@ -57,7 +58,8 @@ if grep -nE "aws [a-z0-9-]+ ($WRITE_VERBS)-" "$WORK/checks.sh"; then
 fi
 
 # 4. Run the checks.
-mkdir -p "$EVIDENCE"
+RESULTS="$(dirname "$EVIDENCE")/results/$(date +%Y-%m-%d)"
+mkdir -p "$EVIDENCE" "$RESULTS"
 LOG="$EVIDENCE/run-$(date +%Y-%m-%d-%H%M%S).log"
 echo "Running checks. Evidence: $EVIDENCE/$(date +%Y-%m-%d)/  Log: $LOG"
 bash "$WORK/checks.sh" > "$LOG" 2>&1
@@ -67,3 +69,5 @@ echo "Errors to review (AccessDenied means the profile lacks a permission; the c
 # That is a finding for MB-DET-04, not a missing permission, so leave it out here.
 denied=$(grep -E 'AccessDenied|UnauthorizedOperation|not authorized' "$LOG" | grep -v 'Macie is not enabled' | sort | uniq -c | head -20)
 echo "${denied:-  none}"
+echo "Write the results checklist to: $RESULTS/results.md"
+echo "  Link evidence from it as ../../$(basename "$EVIDENCE")/$(date +%Y-%m-%d)/<file>"

@@ -1,15 +1,15 @@
 #!/bin/sh
-# Refuse any commit that adds or keeps a file under an evidence/ directory.
-# evidence/ holds the output of baseline runs (real account data) and must never
-# enter this public repo's history, even via `git add -f`.
+# Refuse any commit that adds or keeps a file under an evidence/ or results/
+# directory. Both hold the output of baseline runs (real account data) and must
+# never enter this public repo's history, even via `git add -f`.
 #
 # Enable once per clone:  git config core.hooksPath .githooks
 
 offending=$(git diff --cached --name-only --diff-filter=ACMR -z \
-  | tr '\0' '\n' | grep -E '(^|/)evidence/')
+  | tr '\0' '\n' | grep -E '(^|/)(evidence|results)/')
 
 if [ -n "$offending" ]; then
-  echo "pre-commit: refusing to commit audit evidence under evidence/:" >&2
+  echo "pre-commit: refusing to commit audit output under evidence/ or results/:" >&2
   echo "$offending" | sed 's/^/  /' >&2
   echo "Unstage with: git rm --cached -r -- <path>" >&2
   exit 1

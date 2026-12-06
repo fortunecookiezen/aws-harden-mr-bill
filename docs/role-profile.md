@@ -18,9 +18,13 @@ You do this once. An administrator of the management account creates the role (s
 | `ViewOnlyAccess` | `arn:aws:iam::aws:policy/job-function/ViewOnlyAccess` | List resources such as buckets, functions and VPCs |
 | `AWSBillingReadOnlyAccess` | `arn:aws:iam::aws:policy/AWSBillingReadOnlyAccess` | Read budgets and cost anomaly settings |
 
-These three policies only allow reading. If a check still returns `AccessDenied`, the skill marks it "Unable" and names the missing permission. Add that one action as an inline policy rather than switching to a broader role.
+The role also needs a small **inline policy**, [templates/policies/mrbill-skill-inline.json](../templates/policies/mrbill-skill-inline.json). It allows six read-only calls the checks make that the managed policies leave out: `account:GetContactInformation`, `ce:GetAnomalyMonitors`, `ce:GetAnomalySubscriptions`, `detective:ListOrganizationAdminAccount`, `macie2:GetMacieSession` and `macie2:ListOrganizationAdminAccounts`. Without it, checks MB-CON-01, MB-DET-04, MB-DET-05 and MB-BILL-02 can't be completed.
 
-The name used on this page is **`MrBillAudit`** for the role and **`mrbill-audit`** for the CLI profile. You can choose other names; tell the skill which profile to use.
+All of these only allow reading. If a check still returns `AccessDenied`, the skill marks it "Unable" and names the missing permission. Add that one action to the inline policy rather than switching to a broader role.
+
+> **Quickest way:** deploy one of the [sample templates](#sample-templates) instead of following the manual steps below.
+
+The name used on this page is **`MrBillSkill`** for the role and **`mrbill-audit`** for the CLI profile. You can choose other names; tell the skill which profile to use.
 
 ---
 
@@ -35,51 +39,41 @@ Use this option if people already sign in through IAM Identity Center (check MB-
 **In the console:** IAM Identity Center → **Permission sets** → **Create permission set** → **Custom permission set**, then:
 
 1. Under **AWS managed policies**, tick `SecurityAudit`, `ViewOnlyAccess` and `AWSBillingReadOnlyAccess`.
-2. Name it `MrBillAudit`, give it the description "Read-only audit of the management account", and set the session duration to 4 hours.
-3. Select **Create**.
+2. Under **Inline policy**, paste the contents of [templates/policies/mrbill-skill-inline.json](../templates/policies/mrbill-skill-inline.json).
+3. Name it `MrBillSkill`, give it the description "Read-only audit of the management account", and set the session duration to 4 hours.
+4. Select **Create**.
 
 **Or with the CLI**, in CloudShell, as the administrator:
 
 ```bash
 INSTANCE_ARN=$(aws sso-admin list-instances --query 'Instances[0].InstanceArn' --output text)
 PS_ARN=$(aws sso-admin create-permission-set --instance-arn "$INSTANCE_ARN" \
-  --name MrBillAudit --description "Read-only audit of the management account" \
+  --name MrBillSkill --description "Read-only audit of the management account" \
   --session-duration PT4H --query 'PermissionSet.PermissionSetArn' --output text)
 for p in SecurityAudit job-function/ViewOnlyAccess AWSBillingReadOnlyAccess; do
   aws sso-admin attach-managed-policy-to-permission-set --instance-arn "$INSTANCE_ARN" \
     --permission-set-arn "$PS_ARN" --managed-policy-arn "arn:aws:iam::aws:policy/$p"
 done
+# Run from a clone of this repository.
+aws sso-admin put-inline-policy-to-permission-set --instance-arn "$INSTANCE_ARN" \
+  --permission-set-arn "$PS_ARN" --inline-policy file://templates/policies/mrbill-skill-inline.json
 echo "Permission set: $PS_ARN"
 ```
 
 #### Optional: CloudShell without file uploads
 
-If the analyst will run the checks in CloudShell rather than through the skill, add this inline policy to the permission set. It allows CloudShell and downloading evidence, but not uploading files. **In the console:** Permission sets → `MrBillAudit` → **Inline policy** → paste. **Or with the CLI:**
+If the analyst will run the checks in CloudShell rather than through the skill, use [templates/policies/mrbill-skill-inline-cloudshell.json](../templates/policies/mrbill-skill-inline-cloudshell.json) as the inline policy instead. It has the same read-only statement plus CloudShell access that allows downloading evidence but not uploading files. A permission set has only one inline policy, so this replaces the one above. **In the console:** Permission sets → `MrBillSkill` → **Inline policy** → replace the contents. **Or with the CLI:**
 
 ```bash
-cat > /tmp/cloudshell-no-upload.json <<'EOF'
-{
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Effect": "Allow",
-    "Action": [
-      "cloudshell:CreateEnvironment", "cloudshell:CreateSession", "cloudshell:DeleteEnvironment",
-      "cloudshell:DescribeEnvironments", "cloudshell:GetEnvironmentStatus", "cloudshell:PutCredentials",
-      "cloudshell:StartEnvironment", "cloudshell:StopEnvironment", "cloudshell:GetFileDownloadUrls"
-    ],
-    "Resource": "*"
-  }]
-}
-EOF
 aws sso-admin put-inline-policy-to-permission-set --instance-arn "$INSTANCE_ARN" \
-  --permission-set-arn "$PS_ARN" --inline-policy file:///tmp/cloudshell-no-upload.json
+  --permission-set-arn "$PS_ARN" --inline-policy file://templates/policies/mrbill-skill-inline-cloudshell.json
 ```
 
 Allowing downloads is a trade-off: the analyst needs them to take evidence out of CloudShell. Record it in the MB-IAM-09 notes.
 
 ### Step 2: Give the analyst access to the management account only
 
-**In the console:** IAM Identity Center → **AWS accounts** → tick the **management account** only → **Assign users or groups** → choose the analyst (or their group) → choose `MrBillAudit` → **Submit**.
+**In the console:** IAM Identity Center → **AWS accounts** → tick the **management account** only → **Assign users or groups** → choose the analyst (or their group) → choose `MrBillSkill` → **Submit**.
 
 **Or with the CLI:**
 
@@ -95,7 +89,7 @@ aws sso-admin create-account-assignment --instance-arn "$INSTANCE_ARN" \
   --principal-type USER --principal-id "$USER_ID"
 ```
 
-The assignment takes a minute or two to finish. The analyst then sees `MrBillAudit` for the management account in their AWS access portal.
+The assignment takes a minute or two to finish. The analyst then sees `MrBillSkill` for the management account in their AWS access portal.
 
 ### Step 3: The analyst creates the CLI profile
 
@@ -114,7 +108,7 @@ The command asks a few questions:
 | SSO region | The Region where Identity Center runs (shown in the Identity Center console) |
 | SSO registration scopes | Press Enter for the default `sso:account:access` |
 
-A browser opens to sign in. Then choose the **management account** and the **`MrBillAudit`** role, and pick a default Region (for example `us-east-1`) and output format (`json`).
+A browser opens to sign in. Then choose the **management account** and the **`MrBillSkill`** role, and pick a default Region (for example `us-east-1`) and output format (`json`).
 
 The result in `~/.aws/config` looks like this:
 
@@ -122,7 +116,7 @@ The result in `~/.aws/config` looks like this:
 [profile mrbill-audit]
 sso_session = company
 sso_account_id = 111122223333
-sso_role_name = MrBillAudit
+sso_role_name = MrBillSkill
 region = us-east-1
 output = json
 
@@ -175,12 +169,15 @@ cat > /tmp/mrbill-audit-trust.json <<EOF
   }]
 }
 EOF
-aws iam create-role --role-name MrBillAudit --max-session-duration 14400 \
+aws iam create-role --role-name MrBillSkill --max-session-duration 14400 \
   --description "Read-only audit of the management account" \
   --assume-role-policy-document file:///tmp/mrbill-audit-trust.json
 for p in SecurityAudit job-function/ViewOnlyAccess AWSBillingReadOnlyAccess; do
-  aws iam attach-role-policy --role-name MrBillAudit --policy-arn "arn:aws:iam::aws:policy/$p"
+  aws iam attach-role-policy --role-name MrBillSkill --policy-arn "arn:aws:iam::aws:policy/$p"
 done
+# Run from a clone of this repository.
+aws iam put-role-policy --role-name MrBillSkill --policy-name MrBillSkillInline \
+  --policy-document file://templates/policies/mrbill-skill-inline.json
 ```
 
 The trust policy only lets the named analyst assume the role, and only after signing in with MFA.
@@ -191,7 +188,7 @@ Add this to `~/.aws/config`. `source_profile` is the analyst's existing profile,
 
 ```ini
 [profile mrbill-audit]
-role_arn = arn:aws:iam::111122223333:role/MrBillAudit
+role_arn = arn:aws:iam::111122223333:role/MrBillSkill
 source_profile = analyst
 mfa_serial = arn:aws:iam::111122223333:mfa/analyst
 duration_seconds = 14400
@@ -204,14 +201,26 @@ The CLI asks for an MFA code the first time the profile is used, and again when 
 
 ```bash
 for p in SecurityAudit job-function/ViewOnlyAccess AWSBillingReadOnlyAccess; do
-  aws iam detach-role-policy --role-name MrBillAudit --policy-arn "arn:aws:iam::aws:policy/$p"
+  aws iam detach-role-policy --role-name MrBillSkill --policy-arn "arn:aws:iam::aws:policy/$p"
 done
-aws iam delete-role --role-name MrBillAudit
+aws iam delete-role-policy --role-name MrBillSkill --policy-name MrBillSkillInline
+aws iam delete-role --role-name MrBillSkill
 ```
 
 Then delete the `[profile mrbill-audit]` section from `~/.aws/config`.
 
 ---
+
+## Sample templates
+
+The [templates/](../templates/) folder creates the same role as the manual steps, in CloudFormation or Terraform. Deploy them in the **management account**. They only create the role; they change nothing else.
+
+| Option | CloudFormation | Terraform |
+| --- | --- | --- |
+| A: Identity Center permission set (and, optionally, the assignment) | [mrbill-skill-permission-set.yml](../templates/cloudformation/mrbill-skill-permission-set.yml) | [terraform/permission-set/](../templates/terraform/permission-set/) |
+| B: IAM role with MFA trust | [mrbill-skill-role.yml](../templates/cloudformation/mrbill-skill-role.yml) | [terraform/iam-role/](../templates/terraform/iam-role/) |
+
+[docs/setup-and-cleanup.md](setup-and-cleanup.md) has the create and delete commands for each template, and [templates/README.md](../templates/README.md) lists their parameters. After deploying, continue with step 3 (the analyst creates the CLI profile).
 
 ## Check that the profile works
 
@@ -223,7 +232,7 @@ aws organizations describe-organization --profile mrbill-audit \
   --query 'Organization.MasterAccountId' --output text
 ```
 
-**Good result:** the first command shows the management account ID and a role name containing `MrBillAudit`. The second command prints the same account ID.
+**Good result:** the first command shows the management account ID and a role name containing `MrBillSkill`. The second command prints the same account ID.
 
 If you see `Token has expired` or `The SSO session associated with this profile has expired`, run `aws sso login --profile mrbill-audit`.
 

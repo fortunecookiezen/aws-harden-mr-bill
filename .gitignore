@@ -1,2 +1,11 @@
-# Output from running the hardening checks: contains account IDs, user names and policy details
+# Output from running the hardening checks: contains account IDs, user names and policy details.
+# Never commit either folder; .githooks/pre-commit and the no-audit-evidence workflow enforce this.
 evidence/
+results/
+
+# Terraform working files created by `terraform init` in templates/terraform/
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars

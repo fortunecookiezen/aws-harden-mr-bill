@@ -1,0 +1,101 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Sample read-only IAM Identity Center permission set (MrBillSkill) for the
+  aws-harden-mr-bill skill, optionally assigned to one user or group in the
+  management account. Deploy in the management account, in the Region where
+  IAM Identity Center runs. See docs/role-profile.md, option A.
+
+Parameters:
+  InstanceArn:
+    Type: String
+    AllowedPattern: "^arn:(aws|aws-us-gov|aws-cn):sso:::instance/(sso)?ins-[a-zA-Z0-9-.]{16}$"
+    Description: >-
+      IAM Identity Center instance ARN. Find it with:
+      aws sso-admin list-instances --query 'Instances[0].InstanceArn' --output text
+  PrincipalId:
+    Type: String
+    Default: ""
+    Description: >-
+      Optional. Identity store ID of the analyst's user or group to assign to the
+      management account. Leave empty to create the permission set only.
+  PrincipalType:
+    Type: String
+    Default: USER
+    AllowedValues: [USER, GROUP]
+    Description: Whether PrincipalId is a user or a group.
+  AllowCloudShell:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: >-
+      Add CloudShell access with file downloads but without uploads, for
+      analysts who run the checks by hand in CloudShell (see check MB-IAM-09).
+  SessionDuration:
+    Type: String
+    Default: PT4H
+    AllowedPattern: "^PT([1-9]|1[0-2])H$"
+    Description: Session length, 1 to 12 hours (PT1H to PT12H).
+
+Conditions:
+  Assign: !Not [!Equals [!Ref PrincipalId, ""]]
+  CloudShell: !Equals [!Ref AllowCloudShell, "true"]
+
+Resources:
+  MrBillSkillPermissionSet:
+    Type: AWS::SSO::PermissionSet
+    Properties:
+      InstanceArn: !Ref InstanceArn
+      Name: MrBillSkill
+      Description: Read-only audit of the management account
+      SessionDuration: !Ref SessionDuration
+      ManagedPolicies:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/SecurityAudit
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/job-function/ViewOnlyAccess
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AWSBillingReadOnlyAccess
+      InlinePolicy:
+        Version: "2012-10-17"
+        Statement:
+          # Read-only calls the checks make that the managed policies leave out.
+          - Sid: ReadOnlyGapsInManagedPolicies
+            Effect: Allow
+            Action:
+              - account:GetContactInformation
+              - ce:GetAnomalyMonitors
+              - ce:GetAnomalySubscriptions
+              - detective:ListOrganizationAdminAccount
+              - macie2:GetMacieSession
+              - macie2:ListOrganizationAdminAccounts
+            Resource: "*"
+          - !If
+            - CloudShell
+            - Sid: CloudShellWithoutUploads
+              Effect: Allow
+              Action:
+                - cloudshell:CreateEnvironment
+                - cloudshell:CreateSession
+                - cloudshell:DeleteEnvironment
+                - cloudshell:DescribeEnvironments
+                - cloudshell:GetEnvironmentStatus
+                - cloudshell:PutCredentials
+                - cloudshell:StartEnvironment
+                - cloudshell:StopEnvironment
+                - cloudshell:GetFileDownloadUrls
+              Resource: "*"
+            - !Ref AWS::NoValue
+
+  # Gives the analyst the permission set in this (the management) account only.
+  MrBillSkillAssignment:
+    Type: AWS::SSO::Assignment
+    Condition: Assign
+    Properties:
+      InstanceArn: !Ref InstanceArn
+      PermissionSetArn: !GetAtt MrBillSkillPermissionSet.PermissionSetArn
+      PrincipalId: !Ref PrincipalId
+      PrincipalType: !Ref PrincipalType
+      TargetId: !Ref AWS::AccountId
+      TargetType: AWS_ACCOUNT
+
+Outputs:
+  PermissionSetArn:
+    Description: ARN of the MrBillSkill permission set
+    Value: !GetAtt MrBillSkillPermissionSet.PermissionSetArn
