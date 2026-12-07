@@ -113,9 +113,19 @@ Give a short summary in the conversation:
 
 Don't make any fixes. Offer to draft remediation plans (Step 6) for the **Fix first** items, or for any failed check the analyst picks.
 
-## Step 6: Draft remediation plans (on request)
+## Step 6: Draft remediation plans
 
 A remediation plan is a document an analyst can hand to an administrator, who carries it out later, for example once hardware MFA devices arrive or a change is approved. Drafting a plan changes nothing in the account.
+
+**When to offer one.** Whenever a fix comes up that can't be done right away, offer to draft a plan for it. Don't wait to be asked. This includes when:
+
+- the analyst asks you to fix something. This skill never makes changes, so a plan is always the way forward;
+- a fix needs an administrator, because the analyst's profile is read-only;
+- a fix needs something that isn't ready yet: hardware MFA keys, a team mailbox, an approval or change ticket, a maintenance window, or another fix done first (for example, a working break-glass user before removing the old one);
+- a fix must be done in the console or as the root user;
+- a follow-up investigation of a finding ends in a recommendation, for example "delete this role".
+
+Offer in one line, naming the check and the file, for example: "This has to wait for the security keys. Shall I draft `remediation/MB-ROOT-03-remediation-plan.md` so an administrator can do it later?" If the analyst says yes, draft it. If they say no, record the recommendation in the results notes instead. If the analyst asks for plans in general, draft one for each such item, and list them with their order and what each is waiting on.
 
 1. **One plan per check:** `remediation/<ID>-remediation-plan.md`, for example `remediation/MB-ROOT-03-remediation-plan.md`. If the analyst asks for a plan that covers several checks, file it under the check it mainly fixes and list the others under **Related plans**. If a plan with that name exists, update it rather than writing a second one, and say what changed. Supporting documents, such as a runbook, go in `remediation/` too.
 2. **Follow [templates/remediation-plan-template.md](templates/remediation-plan-template.md).** Every plan has: the finding with the specific users, roles and Regions; the end state; prerequisites; numbered steps, each with a command or console path **and its undo**; read-only commands to confirm the change; a full rollback; and an empty record table for the administrator to fill in.
