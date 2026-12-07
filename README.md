@@ -19,7 +19,7 @@ Each run produces:
 - `evidence/<date>/`: the raw output, one or more files per check
 - `evidence/run-<timestamp>.log`: the full run log
 
-On request, the skill also drafts **remediation plans**, `remediation/<ID>-remediation-plan.md`, for an administrator to carry out later. Each plan lists the steps with their commands and an undo for each, plus how to check the result. The skill never makes the changes itself. Plans follow [templates/remediation-plan-template.md](templates/remediation-plan-template.md).
+When a fix can't be made straight away (it needs an administrator, hardware MFA keys, an approval or a console step), the skill offers to draft a **remediation plan**, `remediation/<ID>-remediation-plan.md`, for an administrator to carry out later. Each plan lists the steps with their commands and an undo for each, plus how to check the result. The skill never makes the changes itself. Plans follow [templates/remediation-plan-template.md](templates/remediation-plan-template.md).
 
 ## Quick start
 
