@@ -19,6 +19,8 @@ Each run produces:
 - `evidence/<date>/`: the raw output, one or more files per check
 - `evidence/run-<timestamp>.log`: the full run log
 
+On request, the skill also drafts **remediation plans**, `remediation/<ID>-remediation-plan.md`, for an administrator to carry out later. Each plan lists the steps with their commands and an undo for each, plus how to check the result. The skill never makes the changes itself. Plans follow [templates/remediation-plan-template.md](templates/remediation-plan-template.md).
+
 ## Quick start
 
 1. **Administrator:** create the read-only `MrBillSkill` role in the management account with one of the [templates](templates/), for example:
@@ -50,7 +52,7 @@ The script refuses to run with uncommitted or untracked files, or if the tag alr
 ## Security scanning and protecting audit output
 
 - **Secrets and misconfigurations:** the `scan` workflow runs Trivy on every push and pull request to `main` and weekly. Results appear in the repository's Security tab, and the workflow fails if a secret (an access key, token or private key) is committed.
-- **Audit output:** `evidence/` and `results/` hold real account data and are git-ignored. The `no-audit-evidence` workflow fails any push or pull request that tracks a file under either folder, and a local pre-commit hook blocks such a commit before it is made. Enable the hook once per clone:
+- **Audit output:** `evidence/`, `results/` and `remediation/` hold real account data and are git-ignored. The `no-audit-evidence` workflow fails any push or pull request that tracks a file under any of them, and a local pre-commit hook blocks such a commit before it is made. Enable the hook once per clone:
 
   ```bash
   git config core.hooksPath .githooks

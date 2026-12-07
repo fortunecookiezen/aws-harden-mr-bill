@@ -1,7 +1,9 @@
 # Output from running the hardening checks: contains account IDs, user names and policy details.
-# Never commit either folder; .githooks/pre-commit and the no-audit-evidence workflow enforce this.
+# Never commit these folders; .githooks/pre-commit and the no-audit-evidence workflow enforce this.
 evidence/
 results/
+# Remediation plans and runbooks drafted by the skill: name real users, roles and account IDs.
+remediation/
 
 # Terraform working files created by `terraform init` in templates/terraform/
 .terraform/

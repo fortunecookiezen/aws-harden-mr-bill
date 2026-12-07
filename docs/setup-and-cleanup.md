@@ -7,7 +7,7 @@ This page covers the whole life of an audit: create the read-only `MrBillSkill` 
 | 1 | Administrator | Create the `MrBillSkill` role in the management account | [Create the role](#1-create-the-role) |
 | 2 | Analyst | Create the `mrbill-skill` CLI profile and check it | [Create the profile](#2-create-the-cli-profile) |
 | 3 | Analyst | Run the skill | [Run the skill](#3-run-the-skill) |
-| 4 | Analyst | Keep a copy of the results and evidence, then delete the local copy | [Keep and remove the output](#4-keep-and-remove-the-output) |
+| 4 | Analyst | Keep a copy of the results, evidence and remediation plans, then delete the local copy | [Keep and remove the output](#4-keep-and-remove-the-output) |
 | 5 | Analyst | Remove the CLI profile | [Remove the profile](#5-remove-the-cli-profile) |
 | 6 | Administrator | Delete the role | [Delete the role](#6-delete-the-role) |
 | 7 | Administrator | Confirm nothing is left | [Confirm clean-up](#7-confirm-nothing-is-left) |
@@ -154,8 +154,9 @@ A run produces:
 | `results/<date>/results.md` | The checklist: each check's result, notes and links to its evidence |
 | `evidence/<date>/` | Raw output, one or more files per check |
 | `evidence/run-<timestamp>.log` | The full run log |
+| `remediation/<ID>-remediation-plan.md` | Plans the skill drafted on request, for an administrator to carry out later |
 
-Both folders hold account IDs, user names and policy details. Git ignores them, and a pre-commit hook and a CI check block them from being committed. Enable the hook once per clone with `git config core.hooksPath .githooks`.
+All three folders hold account IDs, user names and policy details. Git ignores them, and a pre-commit hook and a CI check block them from being committed. Enable the hook once per clone with `git config core.hooksPath .githooks`.
 
 ---
 
@@ -165,14 +166,18 @@ Keep one copy where your organization stores audit evidence (a restricted file s
 
 ```bash
 DATE=2026-12-06    # the run date to archive
-tar -czf "mrbill-audit-$DATE.tar.gz" "results/$DATE" "evidence/$DATE" evidence/run-"$DATE"-*.log
+tar -czf "mrbill-audit-$DATE.tar.gz" "results/$DATE" "evidence/$DATE" evidence/run-"$DATE"-*.log remediation
 # Move the archive to your evidence store, then confirm it opens there.
 ```
+
+Keep `remediation/` until every plan in it has been carried out or dropped: an administrator may still need them. The archive above includes a copy.
 
 When the archive is safely stored:
 
 ```bash
 rm -rf "results/$DATE" "evidence/$DATE" evidence/run-"$DATE"-*.log "mrbill-audit-$DATE.tar.gz"
+# Once every remediation plan is done or dropped:
+rm -rf remediation
 ```
 
 **If you ran checks by hand in AWS CloudShell**, the evidence is in CloudShell's home folder. Download it first (**Actions → Download file**, after `zip -r evidence.zip ~/mrbill-evidence`), then delete it there:
@@ -267,7 +272,7 @@ aws iam get-role --role-name MrBillSkill >/dev/null 2>&1 && echo "STILL PRESENT:
 
 ```bash
 aws configure list-profiles | grep -x mrbill-skill || echo "Profile mrbill-skill is gone"
-left=$(find results evidence -type f 2>/dev/null); echo "${left:-No local results or evidence}"
+left=$(find results evidence remediation -type f 2>/dev/null); echo "${left:-No local results, evidence or plans}"
 ```
 
 CloudTrail keeps a record of the role's activity after it is deleted. That record is expected: it shows what the audit did.
