@@ -17,6 +17,7 @@ Delete these comments in the filled-in copy.
 | Performed by | An administrator of the management account |
 | Status | **Draft**: waiting on <prerequisite, or "approval"> |
 | Change risk | Low / Medium / High: <one sentence on what could go wrong> |
+| Cost | <"No charge", or the estimate: one-time and per month, for example "About $2–$5 a month". Details in **Cost**> |
 | Related plans | <other IDs whose plans depend on or follow this one> |
 
 ## What's wrong and why it matters
@@ -26,6 +27,24 @@ Delete these comments in the filled-in copy.
 ## What will change
 
 <A short list of the end state. One line per change.>
+
+## Cost
+
+<!--
+What the change adds to the AWS bill, and anything else that must be bought.
+State "No charge" plainly when the service or feature is free.
+-->
+
+| Item | One-time | Per month | Basis |
+| --- | --- | --- | --- |
+| <service or item> | <$ or —> | <$ or —> | <price and quantity, for example "$0.003 per configuration item × about 150 a month"> |
+| **Total** | | | |
+
+- **Today:** <current monthly spend on the services involved, from Cost Explorer, if it can be read>
+- **Prices:** <pricing page(s) and the date read>
+- **Assumptions:** <counts of accounts, Regions and resources the estimate rests on, and how uncertain it is>
+- **Free trial or free tier:** <if any, and how to see the real figure before it ends>
+- **To lower it:** <options, if the cost matters>
 
 ## Before you start
 
