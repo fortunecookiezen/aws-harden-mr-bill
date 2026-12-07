@@ -20,7 +20,7 @@ Each run produces:
 
 `<run>` is the run's start date and time, for example `2026-12-06-170138`, so several runs on one day are kept separately.
 
-When a fix can't be made straight away (it needs an administrator, hardware MFA keys, an approval or a console step), the skill offers to draft a **remediation plan**, `remediation/<ID>-remediation-plan.md`, for an administrator to carry out later. Each plan lists the steps with their commands and an undo for each, plus how to check the result. The skill never makes the changes itself. Plans follow [templates/remediation-plan-template.md](templates/remediation-plan-template.md).
+When a fix can't be made straight away (it needs an administrator, hardware MFA keys, an approval or a console step), the skill offers to draft a **remediation plan**, `remediation/<ID>-remediation-plan.md`, for an administrator to carry out later. Each plan lists the steps with their commands and an undo for each, an estimate of what the change adds to the AWS bill, and how to check the result. The skill never makes the changes itself. Plans follow [templates/remediation-plan-template.md](templates/remediation-plan-template.md).
 
 ## Quick start
 
