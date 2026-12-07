@@ -1,20 +1,20 @@
 ---
 name: harden-mr-bill
-description: Audit an AWS Organizations management account (the master billing account, "Mr. Bill") against CIS AWS Foundations v5.0, AWS Foundational Security Best Practices, Well-Architected Security, SOC 2 and ISO 27001:2022 using only read-only checks, and produce a filled-in results checklist. Use when someone asks to audit, assess, baseline or harden an AWS management, payer or master billing account, or an AWS Organization's security guardrails. Uses the Agent Toolkit for AWS when it is installed, but does not require it.
+description: Audit an AWS Organizations management account (the master billing account, "Mr. Bill") against CIS AWS Foundations v5.0, AWS Foundational Security Best Practices, Well-Architected Security, SOC 2 and ISO 27001:2022 using only read-only checks, produce a filled-in results checklist, and draft remediation plans for an administrator to carry out later. Use when someone asks to audit, assess, baseline or harden an AWS management, payer or master billing account, or an AWS Organization's security guardrails. Uses the Agent Toolkit for AWS when it is installed, but does not require it.
 ---
 
 # Harden Mr. Bill: management account baseline
 
-This skill helps a security analyst with little security operations experience check an AWS Organizations **management account** against a set of best practices. Phase 1, this skill, **only reads settings**. It never changes the account. Fixes, each with an undo, will come in a later phase.
+This skill helps a security analyst with little security operations experience check an AWS Organizations **management account** against a set of best practices. Phase 1, this skill, **only reads settings**. It never changes the account. It can **draft remediation plans**: documents an administrator follows later, each change with an undo (Step 6).
 
 The checks live in [docs/hardening-baseline.md](docs/hardening-baseline.md) (60 checks, IDs `MB-…`). Setting up the role and profile is covered in [docs/role-profile.md](docs/role-profile.md).
 
 ## Ground rules
 
-1. **Read only.** Run only the commands in `docs/hardening-baseline.md`, or other `get`, `list` and `describe` calls. Never run a command that creates, changes or deletes anything, even if the analyst asks during this phase. Instead, record the change as a recommended fix in the results.
+1. **Read only.** Run only the commands in `docs/hardening-baseline.md`, or other `get`, `list` and `describe` calls. Never run a command that creates, changes or deletes anything, even if the analyst asks during this phase. Instead, record the change as a recommended fix in the results, and offer to draft a remediation plan (Step 6). Plans contain change commands for an administrator to run; never run them yourself.
 2. **Management account only.** Stop if the profile is not signed in to the organization's management account.
 3. **Never ask for access keys or secrets.** Credentials come from an AWS CLI profile the analyst sets up. If a session has expired, the analyst signs in again themselves.
-4. **Evidence is sensitive.** Output includes account IDs, email addresses, user names and policies. Keep raw output in `evidence/` and the checklist in `results/`. Git ignores both, and a pre-commit hook and a CI check block them. Never send either to any outside service, and never commit them.
+4. **Evidence is sensitive.** Output includes account IDs, email addresses, user names and policies. Keep raw output in `evidence/`, the checklist in `results/` and remediation plans in `remediation/`. Git ignores all three, and a pre-commit hook and a CI check block them. Never send them to any outside service, and never commit them.
 5. **Explain in plain language.** The analyst may be new to this. Say what each finding means and why it matters, not just the control ID.
 
 ## Step 1: Ask for the role profile
@@ -111,4 +111,17 @@ Give a short summary in the conversation:
 - what you couldn't check, and who can, for example "needs the security account" or "needs the console"
 - the path to `results/<date>/results.md`, which links to every evidence file
 
-Don't offer to fix anything in this phase. If asked, explain that fixes, each with an undo step, are planned for the next phase. Record the request in the results notes.
+Don't make any fixes. Offer to draft remediation plans (Step 6) for the **Fix first** items, or for any failed check the analyst picks.
+
+## Step 6: Draft remediation plans (on request)
+
+A remediation plan is a document an analyst can hand to an administrator, who carries it out later, for example once hardware MFA devices arrive or a change is approved. Drafting a plan changes nothing in the account.
+
+1. **One plan per check:** `remediation/<ID>-remediation-plan.md`, for example `remediation/MB-ROOT-03-remediation-plan.md`. If the analyst asks for a plan that covers several checks, file it under the check it mainly fixes and list the others under **Related plans**. If a plan with that name exists, update it rather than writing a second one, and say what changed. Supporting documents, such as a runbook, go in `remediation/` too.
+2. **Follow [templates/remediation-plan-template.md](templates/remediation-plan-template.md).** Every plan has: the finding with the specific users, roles and Regions; the end state; prerequisites; numbered steps, each with a command or console path **and its undo**; read-only commands to confirm the change; a full rollback; and an empty record table for the administrator to fill in.
+3. **Make the first command of each step save the current state** (for example `aws iam get-role … > backup.json`), so the undo has something to restore from.
+4. **Base every detail on what you read.** Look up current settings with read-only calls before writing a step, and name what you found. Don't guess resource names, IDs or ARNs. Mark anything the administrator must fill in as `<placeholder>`.
+5. **Put console steps where the CLI can't do it**: registering MFA security keys, the root user, and settings with no API. Never put passwords or keys on a command line.
+6. **Order the steps so nobody gets locked out.** For example, create and test the new break-glass access before removing the old one. Say so in the plan.
+7. **Set the Status to Draft**, and name what the plan is waiting on. Tell the analyst the path to each plan, and that the plans stay on this computer.
+8. **After the administrator has made the changes,** run the related checks again (or the whole baseline), and update the plan's **Status** to show the result.
