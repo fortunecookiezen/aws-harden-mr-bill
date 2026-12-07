@@ -82,7 +82,7 @@ Run all checks with the runner script:
 scripts/run-baseline.sh <profile>
 ```
 
-The script stops before running anything if the profile doesn't work, isn't in the management account, or if the document contains any command that could change settings. It writes one file per check to `evidence/<date>/`, a full log to `evidence/run-<timestamp>.log`, and creates `results/<date>/` for the checklist. It loops over every enabled Region, so it takes several minutes. Run it in the background and tell the analyst it's running.
+The script stops before running anything if the profile doesn't work, isn't in the management account, or if the document contains any command that could change settings. Each run gets its own folders, named by its start date and time (`<run>`, for example `2026-12-06-170138`), so runs on the same day never overwrite each other. It writes one file per check to `evidence/<run>/`, a full log to `evidence/<run>/run.log`, and creates `results/<run>/` for the checklist. The script prints the run's folder names. It loops over every enabled Region, so it takes several minutes. Run it in the background and tell the analyst it's running.
 
 If the analyst would rather run checks one at a time, or wants to run them in AWS CloudShell, point them to the document. Every check there can be pasted on its own after the setup block and MB-PRE-01.
 
@@ -94,12 +94,12 @@ If the analyst would rather run checks one at a time, or wants to run them in AW
    - **Unable**, when the check is manual, needs the security account or the console, or was blocked by `AccessDenied`. Name the missing permission.
    - **Review**, when the document asks for a judgment rather than pass or fail
 2. Separate problems with the checks from problems with the account. If a command itself failed (a syntax error, or a CLI option that has changed), say so, and suggest a fix to `docs/hardening-baseline.md`. Don't count it against the account.
-3. Write `results/<date>/results.md` with:
+3. Write `results/<run>/results.md` with:
    - the account, the role used, the release tag or commit of the checks document, and a link to the run log
    - a count of each result
    - a short **Fix first** list: organization-wide and admin-access problems first
    - the full checklist table from the document, with Result and Notes filled in, naming the specific users, roles, buckets, policies and Regions involved, and an **Evidence** column
-4. **Link every result to its evidence.** Use paths relative to the results file, so the links work in any markdown viewer and in a zipped copy of both folders: `[con-02](../../evidence/<date>/con-02-alternate-contacts.txt)`. A check's evidence files start with its ID in lower case without `MB-`, for example MB-CON-02 → `con-02-*`. If a check reads another check's output (its **Check** line names the check or file, for example MB-LOG-02 reads `log-01-trails.json`), link that file. For a check with no evidence at all (a manual or console check), write "manual" and say in Notes what the analyst should keep, such as a screenshot.
+4. **Link every result to its evidence.** Use paths relative to the results file, so the links work in any markdown viewer and in a zipped copy of both folders: `[con-02](../../evidence/<run>/con-02-alternate-contacts.txt)`. A check's evidence files start with its ID in lower case without `MB-`, for example MB-CON-02 → `con-02-*`. If a check reads another check's output (its **Check** line names the check or file, for example MB-LOG-02 reads `log-01-trails.json`), link that file. For a check with no evidence at all (a manual or console check), write "manual" and say in Notes what the analyst should keep, such as a screenshot.
 5. Use the toolkit's documentation tools, when they are available, to confirm anything you're unsure about. Never guess a control ID.
 
 ## Step 5: Report to the analyst
@@ -109,7 +109,7 @@ Give a short summary in the conversation:
 - the counts
 - the **Fix first** items, each in one plain sentence
 - what you couldn't check, and who can, for example "needs the security account" or "needs the console"
-- the path to `results/<date>/results.md`, which links to every evidence file
+- the path to `results/<run>/results.md`, which links to every evidence file
 
 Don't make any fixes. Offer to draft remediation plans (Step 6) for the **Fix first** items, or for any failed check the analyst picks.
 

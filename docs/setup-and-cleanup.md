@@ -151,9 +151,8 @@ A run produces:
 
 | Path | Contents |
 | --- | --- |
-| `results/<date>/results.md` | The checklist: each check's result, notes and links to its evidence |
-| `evidence/<date>/` | Raw output, one or more files per check |
-| `evidence/run-<timestamp>.log` | The full run log |
+| `results/<run>/results.md` | The checklist: each check's result, notes and links to its evidence |
+| `evidence/<run>/` | Raw output, one or more files per check, and the full run log `run.log` |
 | `remediation/<ID>-remediation-plan.md` | Plans the skill drafted on request, for an administrator to carry out later |
 
 All three folders hold account IDs, user names and policy details. Git ignores them, and a pre-commit hook and a CI check block them from being committed. Enable the hook once per clone with `git config core.hooksPath .githooks`.
@@ -165,8 +164,8 @@ All three folders hold account IDs, user names and policy details. Git ignores t
 Keep one copy where your organization stores audit evidence (a restricted file share or a private evidence repository), then delete the local copy. The links in `results.md` work as long as `results/` and `evidence/` stay side by side, so archive them together:
 
 ```bash
-DATE=2026-12-06    # the run date to archive
-tar -czf "mrbill-audit-$DATE.tar.gz" "results/$DATE" "evidence/$DATE" evidence/run-"$DATE"-*.log remediation
+RUN=2026-12-06-170138    # the run to archive: a folder name under results/ and evidence/
+tar -czf "mrbill-audit-$RUN.tar.gz" "results/$RUN" "evidence/$RUN" remediation
 # Move the archive to your evidence store, then confirm it opens there.
 ```
 
@@ -175,7 +174,7 @@ Keep `remediation/` until every plan in it has been carried out or dropped: an a
 When the archive is safely stored:
 
 ```bash
-rm -rf "results/$DATE" "evidence/$DATE" evidence/run-"$DATE"-*.log "mrbill-audit-$DATE.tar.gz"
+rm -rf "results/$RUN" "evidence/$RUN" "mrbill-audit-$RUN.tar.gz"
 # Once every remediation plan is done or dropped:
 rm -rf remediation
 ```

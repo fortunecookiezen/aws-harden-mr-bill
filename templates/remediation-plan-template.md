@@ -12,7 +12,7 @@ Delete these comments in the filled-in copy.
 | --- | --- |
 | Check | <ID> <check title> ([docs/hardening-baseline.md](<link to the check>)) |
 | Account | <account ID> (management account of `<organization ID>`) |
-| Finding from | [results/<date>/results.md](../results/<date>/results.md) |
+| Finding from | [results/<run>/results.md](../results/<run>/results.md) |
 | Drafted | <date>, by the harden-mr-bill skill for <analyst> |
 | Performed by | An administrator of the management account |
 | Status | **Draft**: waiting on <prerequisite, or "approval"> |
