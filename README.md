@@ -15,9 +15,10 @@ A Claude skill that helps a security analyst check an AWS Organizations manageme
 
 Each run produces:
 
-- `results/<date>/results.md`: the filled-in checklist (Pass, Fail, Review, Unable or N/A for each check), with a link from every result to its evidence
-- `evidence/<date>/`: the raw output, one or more files per check
-- `evidence/run-<timestamp>.log`: the full run log
+- `results/<run>/results.md`: the filled-in checklist (Pass, Fail, Review, Unable or N/A for each check), with a link from every result to its evidence
+- `evidence/<run>/`: the raw output, one or more files per check, and the full run log `run.log`
+
+`<run>` is the run's start date and time, for example `2026-12-06-170138`, so several runs on one day are kept separately.
 
 When a fix can't be made straight away (it needs an administrator, hardware MFA keys, an approval or a console step), the skill offers to draft a **remediation plan**, `remediation/<ID>-remediation-plan.md`, for an administrator to carry out later. Each plan lists the steps with their commands and an undo for each, plus how to check the result. The skill never makes the changes itself. Plans follow [templates/remediation-plan-template.md](templates/remediation-plan-template.md).
 
@@ -32,7 +33,7 @@ When a fix can't be made straight away (it needs an administrator, hardware MFA 
    ```
 
 2. **Analyst:** create the `mrbill-skill` CLI profile, then ask Claude Code to audit the management account with it, or run `scripts/run-baseline.sh mrbill-skill`.
-3. **Analyst:** open `results/<date>/results.md`.
+3. **Analyst:** open `results/<run>/results.md`. The runner prints the exact path.
 4. **Afterwards:** archive `results/` and `evidence/` to your evidence store, delete the local copy, remove the profile, and have the administrator delete the stack (`aws cloudformation delete-stack --stack-name mrbill-skill`).
 
 [docs/setup-and-cleanup.md](docs/setup-and-cleanup.md) has the full commands for every step, for IAM Identity Center or IAM roles, in CloudFormation or Terraform.

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run every read-only check in docs/hardening-baseline.md with one AWS CLI profile
-# and save the output under evidence/<date>/. The results checklist goes in
-# results/<date>/results.md, next to evidence/, and links to the evidence files.
+# and save the output under evidence/<run>/, where <run> is the start date and
+# time (for example 2026-12-06-170138), so several runs on one day never
+# overwrite each other. The results checklist goes in results/<run>/results.md,
+# next to evidence/, and links to the evidence files.
 #
 # Usage: scripts/run-baseline.sh <aws-profile> [evidence-dir]
 #
@@ -43,13 +45,22 @@ if [ "$ACCOUNT_ID" != "$MGMT_ID" ]; then
 fi
 echo "Signed in as: $CALLER"
 
-# 2. Pull the command blocks out of the document.
+# 2. Give this run its own folders, named by start date and time.
+RUN_ID=$(date +%Y-%m-%d-%H%M%S)
+RUN_DIR="$EVIDENCE/$RUN_ID"
+RESULTS="$(dirname "$EVIDENCE")/results/$RUN_ID"
+if [ -e "$RUN_DIR" ] || [ -e "$RESULTS" ]; then
+  echo "STOP: $RUN_DIR or $RESULTS already exists. Wait a second and run again." >&2
+  exit 73
+fi
+
+# 3. Pull the command blocks out of the document, writing into this run's folder.
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 awk '/^```bash/{f=1; n++; print "echo \"######## check block " n " ########\""; next} /^```/{f=0} f' "$DOC" \
-  | sed "s|^export OUT=~/mrbill-evidence/|export OUT=$EVIDENCE/|" > "$WORK/checks.sh"
+  | sed "s|^export OUT=.*|export OUT=\"$RUN_DIR\"|" > "$WORK/checks.sh"
 
-# 3. Refuse to run if any AWS CLI call could change something.
+# 4. Refuse to run if any AWS CLI call could change something.
 #    (generate-credential-report is allowed: it creates a report and changes no settings.)
 WRITE_VERBS='create|put|delete|update|enable|disable|attach|detach|modify|tag|untag|start|stop|terminate|run|register|deregister|associate|disassociate|accept|reject|invite|remove|set|reset|restore|send|publish|invoke|cancel|import|copy|replace|revoke|authorize|apply|move|leave|close|subscribe|unsubscribe|batch-update|batch-delete'
 if grep -nE "aws [a-z0-9-]+ ($WRITE_VERBS)-" "$WORK/checks.sh"; then
@@ -57,11 +68,10 @@ if grep -nE "aws [a-z0-9-]+ ($WRITE_VERBS)-" "$WORK/checks.sh"; then
   exit 78
 fi
 
-# 4. Run the checks.
-RESULTS="$(dirname "$EVIDENCE")/results/$(date +%Y-%m-%d)"
-mkdir -p "$EVIDENCE" "$RESULTS"
-LOG="$EVIDENCE/run-$(date +%Y-%m-%d-%H%M%S).log"
-echo "Running checks. Evidence: $EVIDENCE/$(date +%Y-%m-%d)/  Log: $LOG"
+# 5. Run the checks.
+mkdir -p "$RUN_DIR" "$RESULTS"
+LOG="$RUN_DIR/run.log"
+echo "Running checks. Evidence: $RUN_DIR/  Log: $LOG"
 bash "$WORK/checks.sh" > "$LOG" 2>&1
 echo "Done. $(grep -c '######## check block' "$LOG") check blocks ran."
 echo "Errors to review (AccessDenied means the profile lacks a permission; the check is 'Unable'):"
@@ -70,4 +80,4 @@ echo "Errors to review (AccessDenied means the profile lacks a permission; the c
 denied=$(grep -E 'AccessDenied|UnauthorizedOperation|not authorized' "$LOG" | grep -v 'Macie is not enabled' | sort | uniq -c | head -20)
 echo "${denied:-  none}"
 echo "Write the results checklist to: $RESULTS/results.md"
-echo "  Link evidence from it as ../../$(basename "$EVIDENCE")/$(date +%Y-%m-%d)/<file>"
+echo "  Link evidence from it as ../../$(basename "$EVIDENCE")/$RUN_ID/<file>"

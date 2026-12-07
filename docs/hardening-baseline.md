@@ -94,7 +94,7 @@ You do **not** need administrator access for anything in this document. If a com
 Paste this once at the start of each session. Every check writes its output into this folder so you can download it later as audit evidence. (In CloudShell use **Actions → Download file**. Zip the folder first with `zip -r evidence.zip "$OUT"`.)
 
 ```bash
-export OUT=~/mrbill-evidence/$(date +%Y-%m-%d)
+export OUT=~/mrbill-evidence/$(date +%Y-%m-%d-%H%M%S)   # a new folder for each session
 mkdir -p "$OUT"
 # Run a command and print "(none found)" if it prints nothing,
 # so an empty result is never mistaken for a pass.
